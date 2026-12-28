@@ -1,0 +1,115 @@
+"""Fly whole missions in the stand-in flight model, several at once.
+
+    python test_pilot.py            all cases
+    python test_pilot.py calm -v    one case, with the bot's own log
+"""
+import math
+import os
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+from flight_model import Plane
+from pilot import Aircraft, KT, Mission, Pilot
+
+LIGHT = dict(vs0=48, vs1=55, mass=1100, area=16.2, power=120e3, thrust=2600, notches=3)
+CARAVAN = dict(vs0=50, vs1=68, mass=3050, area=26.0, power=500e3, thrust=9500, notches=2, lag=1.8)
+
+# Fitted from the second real flight (C208B Skydive, MSFS 1.9.37), where it explains 99.6% of the pitch
+# acceleration: almost no pitch damping of its own, a slow engine, heavy drag at idle, slow roll.
+GAME_CARAVAN = dict(CARAVAN, measured=dict(speed=102, elev=170, stiff=17.0, power=15.0, bias=10.0, qdamp=0.2,
+                                           ail=335, pdamp=14.5), power=640e3, thrust=11000, engine_rate=0.11,
+                    windmill=2.2, trim_step=0.02)
+
+
+def wind(from_deg, kt):
+    a = math.radians(from_deg)
+    return -kt * KT * math.sin(a), -kt * KT * math.cos(a)
+
+
+# The runway heading is 070 in every case.
+CASES = {
+    "calm": (LIGHT, {}, {}),
+    "headwind 15": (LIGHT, dict(wind=wind(70, 15)), {}),
+    "tailwind 5": (LIGHT, dict(wind=wind(250, 5)), {}),
+    "crosswind left 10": (LIGHT, dict(wind=wind(340, 10)), {}),
+    "crosswind right 10": (LIGHT, dict(wind=wind(160, 10)), {}),
+    "gusty": (LIGHT, dict(wind=wind(40, 12), gust=1.0), {}),
+    "right pattern": (LIGHT, {}, dict(right_pattern=True)),
+    "sluggish controls": (LIGHT, dict(response=0.6), {}),
+    "sensitive controls": (LIGHT, dict(response=1.6), {}),
+    "caravan calm": (CARAVAN, {}, {}),
+    "caravan crosswind gusty": (CARAVAN, dict(wind=wind(130, 12), gust=0.8), {}),
+    "caravan sensitive": (CARAVAN, dict(response=1.5), {}),
+    "game caravan calm": (GAME_CARAVAN, {}, {}),
+    "game caravan crosswind": (GAME_CARAVAN, dict(wind=wind(150, 10)), {}),
+    "game caravan gusty": (GAME_CARAVAN, dict(wind=wind(30, 12), gust=0.8), {}),
+    "game caravan strong trim": (GAME_CARAVAN, dict(trim_step=0.15), {}),
+    "game caravan airborne": (GAME_CARAVAN, dict(airborne=(2500, 120)), dict(waypoints=[(13.95, 100.70)])),
+    "waypoints then land": (LIGHT, {}, dict(waypoints=[(13.95, 100.70), (14.00, 100.62)], cruise_alt=2500)),
+    "airborne start": (LIGHT, dict(airborne=(2500, 95)), dict(waypoints=[(13.95, 100.70)])),
+    "slow frame rate": (LIGHT, dict(wind=wind(110, 8)), {}),
+}
+
+
+def fly(name, verbose=False):
+    base, extra, mission = CASES[name]
+    plane = Plane(**{**base, **extra})
+    log = []
+    pilot = Pilot(Aircraft(base["vs0"], base["vs1"], flap_notches=base["notches"]),
+                  Mission(**mission), log=print if verbose else log.append)
+    every = 6 if name == "slow frame rate" else 2       # control at 20 or 60 Hz, physics at 120 Hz
+    airborne = "airborne" in extra
+    limit, worst_alt, step = (400 if airborne else 1500), 0.0, 0
+    fastest = low = high = 0.0
+    pattern = plane.field + 1000
+    controls = pilot.update(plane.state())
+    while plane.t < limit and not pilot.result:
+        plane.step(controls, 1 / 120)
+        controls.trim = 0
+        step += 1
+        if step % every == 0:
+            controls = pilot.update(plane.state())
+        if not airborne and plane.ground and pilot.phase in ("CLIMB", "CIRCUIT", "FINAL"):
+            return name, False, f"hit the ground in {pilot.phase}", log
+        if pilot.phase in ("CLIMB", "CIRCUIT") and plane.h > 30:
+            fastest = max(fastest, plane.v / KT / pilot.ac.pattern)
+            if pilot.phase == "CIRCUIT" and len(pilot._legs) < 3 and not mission.get("cruise_alt"):
+                off = plane.field + plane.h / 0.3048 - pattern
+                low, high = min(low, off), max(high, off)
+        if airborne:
+            worst_alt = max(worst_alt, abs(plane.h / 0.3048 - 2500))
+    if airborne:
+        ok = worst_alt < 150 and plane.max_bank < 32 and not pilot._legs
+        return name, ok, f"altitude within {worst_alt:.0f} ft, bank max {plane.max_bank:.0f}", log
+    if pilot.result != "landed and stopped":
+        return name, False, f"ended in {pilot.phase}: {pilot.result}", log
+    vs, x, y = pilot.touchdown
+    _, stop_y = pilot._to_xy(plane.lat, plane.lon)
+    ok = (vs > -400 and abs(y) < 8 and abs(stop_y) < 10 and 0 < x < 900
+          and plane.max_bank < 32 and plane.min_ratio > 1.05 and fastest < 1.2 and low > -150 and high < 150)
+    return name, ok, (f"touchdown {vs:4.0f} ft/min, {x:3.0f} m along, {y:+.1f} m off centre, "
+                      f"bank max {plane.max_bank:.0f}, slowest {plane.min_ratio:.2f} x stall, "
+                      f"fastest {fastest:.2f} x circuit speed, height {low:+.0f}/{high:+.0f} ft, "
+                      f"{pilot.go_arounds} go-arounds, {plane.t / 60:.1f} min"), log
+
+
+def main():
+    names = [a for a in sys.argv[1:] if a != "-v"]
+    if "-v" in sys.argv:
+        results = [fly(n, True) for n in names or CASES]
+    else:
+        # Leave half the cores to the game.
+        with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+            results = list(pool.map(fly, names or CASES))
+    failed = 0
+    for name, ok, text, log in results:
+        print(f"{'ok  ' if ok else 'FAIL'} {name:24} {text}")
+        if not ok:
+            failed += 1
+            print("      " + "\n      ".join(log[-8:]))
+    print(f"{len(results) - failed} of {len(results)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

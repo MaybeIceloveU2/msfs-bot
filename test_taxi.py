@@ -35,18 +35,18 @@ def airport():
 
 class Car:
     """The Caravan on the ground, as measured in the game."""
-    def __init__(self, x, y, hdg, turn=5.3, creep=0.2):
+    def __init__(self, x, y, hdg, turn=5.3, creep=0.2, power=2.0, spool=1.2):
         self.x, self.y, self.hdg, self.v, self.t = x, y, hdg, 0.0, 0.0
         self.rud = self.lever = self.brake = 0.0
-        self.turn, self.creep = turn, creep
+        self.turn, self.creep, self.power, self.spool = turn, creep, power, spool
 
     def step(self, c, dt):
         self.t += dt
         self.rud += (c.rudder - self.rud) * dt / 0.35
-        self.lever += (c.lever - self.lever) * dt / 1.2
+        self.lever += (c.lever - self.lever) * dt / self.spool
         self.brake += (c.brake - self.brake) * dt / 0.15
         self.v += (self.creep + 1.1 * self.lever / 30) * dt
-        self.v = max(0.0, self.v - 2.0 * self.brake * dt)
+        self.v = max(0.0, self.v - self.power * self.brake * dt)
         self.hdg += self.turn * self.rud * self.v * dt
         h = math.radians(self.hdg)
         self.x += self.v * math.sin(h) * dt
@@ -56,6 +56,38 @@ class Car:
         h = math.radians(self.hdg)
         return State(self.t, LAT + self.y / 111132, LON + self.x / 111320 / math.cos(math.radians(LAT)), 0, 0, 0, 0,
                      self.hdg % 360, 0, 0, 0, self.v * math.sin(h), self.v * math.cos(h), True)
+
+
+def test_big():
+    """The 737: weak brakes, slow engines. It must stop at the hold line: 8 m too far put its nose on the line."""
+    g = taxi.Ground(LAT, LON, [], [], [], [])
+    for bend in (0, 25, 90):
+        a = math.radians(bend)
+        points = [(0, 0), (0, 400), (45 * math.sin(a), 400 + 45 * math.cos(a))]
+        for power, creep in ((0.7, 0.12), (0.55, 0.15), (1.2, 0.05)):
+            car = Car(0, 0, 0, 4.7, creep, power, 3.0)
+            t = taxi.Taxi(g, points, taxi.Spot(*points[-1], taxi.HOLD, 0.0, 0.0, "the hold line"), 35.9, log=lambda text: None)
+            while not t.result and car.t < 600:
+                c = t.update(car.state())
+                for _ in range(4):
+                    car.step(c, 1 / 120)
+            a2 = math.radians(car.hdg)
+            over = (car.x - points[-1][0]) * math.sin(a2) + (car.y - points[-1][1]) * math.cos(a2)
+            print(f"  737, bend {bend}, brakes {power}: {t.result}, {over:+.1f} m from the line, {t.worst:.1f} m beside the way, {car.t:.0f} s")
+            assert t.result == taxi.ARRIVED[taxi.HOLD] and -2.0 < over < 1.0 and t.worst < 5.0, (bend, power)
+    # Seen at Los Angeles: idle engines did not keep it rolling. After slowing down for somebody the lever stayed
+    # at 7.6%, and it crept along at 4 kt.
+    points = [(0, 0), (0, 1500)]
+    car, fastest = Car(0, 0, 0, 4.7, -0.277, 0.7, 3.0), 0.0
+    t = taxi.Taxi(g, points, taxi.Spot(*points[-1], taxi.HOLD, 0.0, 0.0, "the hold line"), 35.9, log=lambda text: None)
+    while not t.result and car.t < 1500:
+        t.hold = 60 < car.t < 66
+        c = t.update(car.state())
+        for _ in range(4):
+            car.step(c, 1 / 120)
+        fastest = max(fastest, car.v)
+    print(f"  737, engines weaker than thought: {t.result}, {car.y - 1500:+.1f} m from the line, {fastest:.1f} m/s, {car.t:.0f} s")
+    assert t.result == taxi.ARRIVED[taxi.HOLD] and -2.0 < car.y - 1500 < 1.0 and car.t < 330 and fastest < 8.0
 
 
 def drive(ground, car, things=(), span=15.9, watch=None):
@@ -90,6 +122,11 @@ def main():
         raise SystemExit("drove to a spot that is taken, too small, a gate, or over the other runway")
     except taxi.NoWay:
         pass
+    # Oita: 7 m circles, 24 m apart, are enough for our 15.9 m wings; 20 m apart, or 6 m circles, are not.
+    row = lambda gap, r: taxi.Ground(LAT, LON, [], [], [taxi.Spot(0, gap * n, 2, r, 0, str(n)) for n in range(3)], [])
+    for gap, r, fits in ((24, 7.0, True), (17, 7.0, False), (24, 6.0, False), (17, 8.0, True)):
+        g2 = row(gap, r)
+        assert taxi.roomy(g2, g2.spots[1], 7.95) == fits, (gap, r)
     # Landed long: the later exit, and back along the taxiway.
     assert drive(g, Car(0, 1500, 0))[0].result == "parked at A"
 
@@ -128,6 +165,8 @@ def main():
     text = route % (first, len(g.nodes), lane, a, lane, b, first + 1, b)
     points, spot = taxi.game_route(text, "TEST", g)
     assert spot.name == "B" and points[0] == (-265, 960) and points[-1] == (-265, 1020), (points, spot)
+    out = taxi.game_route("TaxiRouteAirport=TEST\nTaxiRoute.0=%d,%d,2,0,-1\nTaxiRoute.1=%d,%d,1,0,-1\nParkingIndex=-1\n" % (lane, b, lane, a), "TEST", g)
+    assert out[1].kind == taxi.EXIT and out[0] == [g.nodes[b], g.nodes[a], g.nodes[b]] and (out[1].x, out[1].y) == g.nodes[b], out
     assert taxi.game_route(text, "ELSE", g) is None and taxi.game_route(None, "TEST", g) is None
     hook = [(-1103, -1231), (-1091, -1242), (-1085, -1249), (-1071, -1222), (-1056, -1196)]      # at Don Mueang
     assert taxi.without_hooks(hook) == hook[:2] + hook[3:]
@@ -151,5 +190,153 @@ def main():
     print("ok   the drive to parking")
 
 
+def test_planned_spot():
+    saved = "[Departure]\nICAO=RJFU\nGateName=PARKING\nGateNumber=2\n\n[Arrival]\nICAO=RJFS\nGateName=PARKING\nGateNumber=5\nGateSuffix=NONE\n\n[Panels]\nGateNumber=9\n"
+    assert taxi.planned_spot(saved, "RJFS") == "parking 5" and taxi.planned_spot(saved, "RJFU") is None
+    assert taxi.planned_spot(saved.replace("PARKING\nGateNumber=5", "GATE_C\nGateNumber=5"), "RJFS") == "gate C 5"
+    assert taxi.planned_spot(saved.replace("GateNumber=5", "GateNumber=-1"), "RJFS") is None
+    assert taxi.planned_spot(saved.replace("PARKING\nGateNumber=5\nGateSuffix=NONE", "GATE\nGateNumber=12\nGateSuffix=GATE_B"), "RJFS") == "gate 12B" == taxi.spot_name(10, 12, 13)
+    assert taxi.planned_spot(saved.replace("NONE", "ODD"), "RJFS") is None
+    assert taxi.planned_spot(None, "RJFS") is None and taxi.planned_spot("", "RJFS") is None
+    g, at = airport(), (LAT + 700 / 111132, LON)
+    for name in "AB":
+        assert taxi.plan(g, *at, 0, 15.9, (), only=name)[1].name == name
+    for name in ("too small", "beyond the other runway", "no such spot"):
+        try:
+            taxi.plan(g, *at, 0, 15.9, (), only=name)
+            raise AssertionError(name)
+        except taxi.NoWay:
+            pass
+
+
+def test_lines():
+    """Before the take-off the nose stays behind the painted line, after the landing the tail does."""
+    roads = dict(lat=33.0, lon=130.0, points=[(0, 0), (0, -80), (0, -160), (300, -160), (0, -95)], paths=[], parking=[], holds=[1])
+    g = taxi.ground_from(dict(lat=33.0, lon=130.0, runways=[]), roads)
+    runway = (0.0, 0.0, 90.0, 2600.0, 45.0)
+    inward, outward = [(300, -160), (0, -160), (0, 0)], [(-300, 0), (0, 0), (0, -160), (300, -160)]
+    before = {name: taxi.until_hold(g, way, runway)[-1] for name, way in
+              (("into the runway", inward), ("up to the line", inward[:2] + [(0, -80)]))}
+    first, rest = taxi.off_runway(g, outward, runway)
+    ok = all(-90.0 <= y <= -87.0 for _, y in before.values()) and -94.0 <= first[-1][1] <= -91.0 and rest[0] == first[-1]
+    ok = ok and math.dist(rest[-1], (300, -160)) < 1.0
+    g.holds = [1, 4]            # two lines, 15 m apart: both count
+    ok = ok and taxi.until_hold(g, inward, runway)[-1][1] <= -102.0 and taxi.off_runway(g, outward, runway)[0][-1][1] <= -106.0
+    for way in (outward[:2], [(-300, 0), (0, 0), (0, -85)]):        # stays on it; ends too close behind it
+        try:
+            taxi.off_runway(g, way, runway)
+            ok = False
+        except taxi.NoWay:
+            pass
+    print("ok  " if ok else "FAIL", f"hold lines at 80 m: before the take-off {before}, after the landing {first[-1]}")
+    return ok
+
+
+def test_push():
+    """Nose in at a building, neighbours' spots beside us: pushed back, but not into anything."""
+    roads = dict(lat=33.0, lon=130.0, points=[(0, 0), (0, 40), (400, 40), (400, 160), (400, 200), (-900, 200), (900, 200)],
+                 paths=[(1, 0, 1), (1, 1, 2), (1, 2, 3), (1, 3, 4), (2, 5, 4), (2, 4, 6)],
+                 parking=[(x, 0, 3, 15.0, 180.0, 1, i + 1) for i, x in enumerate((0, -30, 30))], holds=[3])
+    g = taxi.ground_from(dict(lat=33.0, lon=130.0, runways=[]), roads)
+    runway = (0.0, 200.0, 270.0, 2600.0, 45.0)
+    g.runways = [runway]
+    cars = [taxi.Thing(-6, -10, 4.0), taxi.Thing(6, -11, 4.0)]
+    free = taxi.push_distance(g, (0, 0), 0.0, 15.9, runway)
+    back = taxi.push_distance(g, (0, 0), 180.0, 15.9, runway, cars)
+    blocked = taxi.push_distance(g, (0, 0), 180.0, 15.9, runway, cars + [taxi.Thing(0, 14, 4.0)])
+    ok = free == 0 and back and 12 <= back <= 60 and blocked is None
+    print("ok  " if ok else "FAIL", f"push back: nose out {free}, nose in {back} m, something behind {blocked}")
+    return ok
+
+
+def test_sizes():
+    """A tractor we know needs less room than a vehicle nobody told us about; an aircraft goes by its wing span."""
+    g = taxi.ground_from(dict(lat=33.0, lon=130.0, runways=[]), dict(lat=33.0, lon=130.0, points=[], paths=[], parking=[], holds=[]))
+    around = {2: [(33.001, 130.0, 0.0, 117.0, "B737")], 5: [(33.002, 130.0, 0.0, 0.0, "ASO_Tug02_White"),
+                                                            (33.003, 130.0, 0.0, 0.0, "ASO_Truck"), (33.004, 130.0, 0.0, 0.0)]}
+    reach = [round(t.reach, 1) for t in taxi.things_around(g, around, 33.0, 130.0)]
+    ok = reach == [12.5, 3.0, 4.0, 4.0]
+    print("ok  " if ok else "FAIL", f"room kept around others: {reach} m")
+    return ok
+
+
+def test_tractor():
+    """The tractor that waits in front of our nose: stop a little short of it. Closer than that: another way or none."""
+    roads = dict(lat=33.0, lon=130.0, points=[(0, 0), (300, 0)], paths=[(1, 0, 1), (3, 1, 0)],
+                 parking=[(300, 80, 8, 18.0, 0.0, 10, 12)], holds=[])
+    g = taxi.ground_from(dict(lat=33.0, lon=130.0, runways=[]), roads)
+    g.paths = [(1, 0, 1), (taxi.PARKING, 1, 0)]
+    lat, lon = g.latlon((-10.0, 0.0))
+    name, stops = g.spots[0].name, []
+    for ahead in (None, 19.5, 12.0):
+        things = [taxi.Thing(297.0, 80.0 + ahead, 4.0)] if ahead else []
+        try:
+            way, spot = taxi.plan(g, lat, lon, 90.0, 35.9, things, only=name)
+            stops.append(round(way[-1][1]))
+            assert (spot.x, spot.y) == way[-1] and spot.name == name
+        except taxi.NoWay:
+            stops.append(None)
+    ok = stops == [80, 76, None]
+    print("ok  " if ok else "FAIL", f"gate with a tractor waiting ahead: stops at {stops}, the gate is at 80 m")
+    return ok
+
+
+class LightCar(Car):
+    """A light piston aircraft: up to 19% of the lever is idling, and it takes a good push to break away."""
+    def __init__(self, stuck, rolling, *a, **k):
+        super().__init__(*a, **k)
+        self.stuck, self.rolling = stuck, rolling
+
+    def step(self, c, dt):
+        pull = max(0.0, self.lever - 15.0) * 0.06
+        holds = self.stuck if self.v < 0.05 else self.rolling
+        self.creep = pull - holds - 1.1 * self.lever / 30 if pull > holds or self.v > 0 else -1.1 * self.lever / 30
+        super().step(c, dt)
+
+
+def test_light():
+    """Seen at Kasaoka: the Cessna 172 stood still for minutes with 18.9% of the lever."""
+    g = taxi.Ground(LAT, LON, [], [], [], [])
+    points = [(0, 0), (-9, 24), (-16, 27), (-25, 31), (-46, 41), (-52, 49), (-54, 55), (-54, 150)]
+    for stuck, rolling in ((0.4, 0.2), (0.8, 0.3), (1.2, 0.5), (0.1, 0.05)):
+        car, fastest = LightCar(stuck, rolling, 0, 0, 0), 0.0
+        t = taxi.Taxi(g, points, taxi.Spot(*points[-1], taxi.HOLD, 0.0, 0.0, "the hold line"), 11.0, log=lambda text: None)
+        while not t.result and car.t < 400:
+            c = t.update(car.state())
+            for _ in range(4):
+                car.step(c, 1 / 120)
+            fastest = max(fastest, car.v)
+        over = car.y - points[-1][1]
+        print(f"  light, sticks {stuck}: {t.result}, {over:+.1f} m from the line, {t.worst:.1f} m beside the way, {fastest:.1f} m/s, {car.t:.0f} s")
+        assert t.result == taxi.ARRIVED[taxi.HOLD] and -2.0 < over < 1.0 and t.worst < 3.5 and fastest < 7.5, stuck
+
+
+def test_kasaoka():
+    """The only taxiway meets the 799 m runway 183 m from its start: enough for a Cessna 172, not for a Caravan."""
+    points = [(-13.3, -211.5), (-33.3, -201.4), (-40.4, -198.0), (-49.4, -194.2), (-57.9, -190.6), (-70.3, -183.7),
+              (-75.7, -176.3), (-77.9, -170.0), (-77.4, -165.4), (-77.7, -162.6)]
+    paths = [(4, i, i + 1) for i in range(len(points) - 1)]
+    g = taxi.Ground(34.476, 133.489, points, paths, [], [(0.0, 0.0, 26.16, 799.24, 23.8)], [2])
+    found = []
+    for g.enough in (800.0, 550.0):
+        try:
+            way = taxi.way_out(g, (-23.4, -229.4), 30.4, 11.0, g.runways[0], anywhere=False)
+            found.append(round(taxi.along(way[-1], g.runways[0])[0]))
+        except taxi.NoWay:
+            found.append(None)
+    ok = found[0] is None and found[1] and 250 < found[1] < 280
+    print("ok  " if ok else "FAIL", f"a taxiway into the middle of the runway: lined up {found} m along")
+    return ok
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    if not test_kasaoka():
+        sys.exit(1)
+    if not test_tractor():
+        sys.exit(1)
+    if not test_sizes():
+        sys.exit(1)
+    test_planned_spot()
+    test_light()
+    test_big()
+    sys.exit(not test_lines() or not test_push() or main())

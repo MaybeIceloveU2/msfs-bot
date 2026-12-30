@@ -123,6 +123,18 @@ def capture(path, area=None, zoom=1):
     return size
 
 
+def mark_green(path, size, lines):
+    """Note which text stands on green, as a finished mission step does: line["green"]."""
+    width, height = size
+    with open(path, "rb") as f:
+        for line in lines:
+            x, y = max(0, line["x"] - max(4, line["h"] // 3)), line["y"] + line["h"] // 2
+            if x < width and y < height:
+                f.seek(54 + 4 * ((height - 1 - y) * width + x))     # the last row comes first
+                b, g, r, _ = f.read(4)
+                line["green"] = g > r + 35 and g > b + 20
+
+
 def radio_area(lines, size):
     """Where the game's radio window is, given the text on the screen: (x, y, width, height), or None."""
     title = next((l for l in lines if re.fullmatch(r"\W*Communications?\W*", l["text"])), None)
@@ -131,6 +143,10 @@ def radio_area(lines, size):
     k = size[1] / 1080
     x, y = max(0, int(title["x"] - 50 * k)), max(0, int(title["y"] - 10 * k))
     return x, y, min(int(510 * k), size[0] - x), min(int(610 * k), size[1] - y)
+
+
+class Locked(OSError):
+    """No file can be written for the picture just now."""
 
 
 class Reader:
@@ -162,31 +178,40 @@ class Reader:
                 return
             serial = 0
             while not self._stop.is_set():
-                path, size = self._picture()
-                if size is None:
-                    self.error = "the game window is minimised or missing"
-                else:
-                    answer = self._recognise(path)
-                    area = radio_area(answer, size) if isinstance(answer, list) else None
-                    if area:        # small print on blue buttons: look at it again, enlarged
-                        path, near = self._picture(area, 2)
-                        near = near and self._recognise(path)
-                        if isinstance(near, list):
-                            x, y, width, height = area
-                            answer = [l for l in answer if not (x <= l["x"] < x + width and y <= l["y"] < y + height)]
-                            answer += [dict(text=l["text"], x=x + l["x"] // 2, y=y + l["y"] // 2, r=x + l["r"] // 2,
-                                            h=l["h"] // 2, radio=True) for l in near]
-                    if isinstance(answer, dict) and "error" in answer:
-                        self.error = answer["error"]
-                        if self._process.poll() is not None:
-                            return
-                    else:
-                        serial += 1
-                        self.error = None
-                        self.latest = (serial, answer, size)
+                try:
+                    serial = self._look(serial)
+                except Locked as e:         # it passes: look again, never go blind for the rest of the flight
+                    self.error = str(e)
+                if self._process.poll() is not None:
+                    return
                 self._stop.wait(self.every)
         except (OSError, ValueError) as e:
             self.error = str(e)
+
+    def _look(self, serial):
+        """Read the screen once. Returns the serial number of the latest text."""
+        path, size = self._picture()
+        if size is None:
+            self.error = "the game window is minimised or missing"
+            return serial
+        answer = self._recognise(path)
+        if isinstance(answer, list):
+            mark_green(path, size, answer)
+        area = radio_area(answer, size) if isinstance(answer, list) else None
+        if area:        # small print on blue buttons: look at it again, enlarged
+            path, near = self._picture(area, 2)
+            near = near and self._recognise(path)
+            if isinstance(near, list):
+                x, y, width, height = area
+                answer = [l for l in answer if not (x <= l["x"] < x + width and y <= l["y"] < y + height)]
+                answer += [dict(text=l["text"], x=x + l["x"] // 2, y=y + l["y"] // 2, r=x + l["r"] // 2,
+                                h=l["h"] // 2, radio=True) for l in near]
+        if isinstance(answer, dict) and "error" in answer:
+            self.error = answer["error"]
+            return serial
+        self.error = None
+        self.latest = (serial + 1, answer, size)
+        return serial + 1
 
     def _picture(self, *how):
         """(file, size) of a new picture, in the first file that Windows does not still hold open."""
@@ -198,7 +223,7 @@ class Reader:
             except OSError:
                 if attempt >= len(self.paths):
                     time.sleep(0.2)
-        raise OSError("Windows keeps the pictures of the screen locked")
+        raise Locked("Windows keeps the pictures of the screen locked")
 
     def _recognise(self, path):
         self._process.stdin.write(path + "\n")

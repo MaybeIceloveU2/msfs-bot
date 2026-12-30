@@ -1,0 +1,91 @@
+"""What the bot does with the game's "Mission Steps" panel."""
+from atc import Radio
+from steps import Steps, panel
+
+
+def line(text, y, x=1566, h=15, **more):
+    return dict(text=text, x=x, y=y, r=x + 9 * len(text), h=h, **more)
+
+
+# As read from the game before the take-off at San Francisco.
+TITLE, PHASE, OTHER = line("@ Mission Steps", 75, 1524, 20), line("Takeoff", 112, 1526), line("Communication", 317, 1428)
+CHAT = [line("Press to tell the crew something", 340, radio=True), line("AIRSPEED", 764, 25)]
+
+
+def shown(green, words=("Press E] to inform passengers", "about take-off via intercom")):
+    return [TITLE, PHASE, line(words[0], 146, green=green), line(words[1], 174, green=green),
+            line("Enter runway 10L", 215, green=False), OTHER] + CHAT
+
+
+asked = "Press E] to inform passengers about take-off via intercom"
+assert panel(shown(True)) == ("Takeoff", [(asked, True), ("Enter runway 10L", False)]), panel(shown(True))
+assert panel([PHASE, OTHER] + CHAT) is None and panel([TITLE, OTHER]) is None
+
+
+def flight(readings, every=1.0, works=True):
+    pressed, said = [], []
+    steps = Steps(lambda: pressed.append(1) or works, said.append)
+    for n, lines in enumerate(readings):
+        steps.step(lines, 100.0 + n * every)
+    return len(pressed), said
+
+
+assert flight([shown(True)] * 30)[0] == 0                       # done already
+assert flight([shown(False)])[0] == 0                           # one reading may be wrong
+assert flight([shown(False)] * 3 + [shown(True)] * 30)[0] == 1
+assert flight([shown(False)] * 150)[0] == Steps.TRIES           # it does not go on for ever,
+assert flight([shown(False)] * 170)[0] == Steps.TRIES + 1       # but later ATC may listen
+# The same step, however it is read (Kasaoka): not four tries for every way to spell it.
+assert flight([[TITLE, PHASE, line(w, 153)] for w in ("Press to accept instructions via radio", "Press to a pt cce instructions via radio", "press C\u00a9 toa pt cce instructions via radio")] * 48)[0] == Steps.TRIES
+assert flight([[TITLE, PHASE, line("Climb to 9km", 153), line("Fly to SAHEY", 203)]] * 30)[0] == 0
+assert flight([[TITLE, PHASE, line("Press G to raise the gear", 153)]] * 30)[0] == 0        # another key: not ours to press
+assert flight([[OTHER] + CHAT] * 30)[0] == 0
+# ATC in the Career: Enter as well. Steps for another key never get it.
+for text in ("Press E] to request take-off clearance", "Press to contact Los Angeles Tower", "Press to acknowledge ATC", "ress to answer the controller", "ress to accept nstruct onsv a radio"):
+    assert flight([[TITLE, PHASE, line(text, 153)]] * 3)[0] == 1, text
+for text in ("Press CTRL + o release parking brakes", "Press C@] to retract gears", "Hold + C] to skip to descent", "Press to call for engine start",
+             "Fly to KLAX", "Contact tower", "Press ALT + C to contact ATC"):
+    assert flight([[TITLE, PHASE, line(text, 153)]] * 30)[0] == 0, text
+other = ("Press to inform passengers", "about the descent via intercom")
+assert flight([shown(False)] * 3 + [shown(True)] * 3 + [shown(False, other)] * 3 + [shown(True, other)] * 9)[0] == 2
+a, b = [TITLE, PHASE, line("Climb to 9km", 153)], [TITLE, PHASE, line("Climbt09km", 153)]
+assert len(flight([a, b] * 10)[1]) == 1                         # said once, however it is read
+
+hold = lambda text: [TITLE, PHASE, line("Fly to FEKIL", 153), line(text, 203)]
+assert len(flight([hold("Hold + to skip to descent"), hold("Hold + C] to skip to descent"), hold("Hold A"), hold("to skip to descent")] * 9)[1]) <= 2
+assert len(flight([hold("Hold + to skip to descent"), [TITLE, PHASE, line("Fly to KLAX", 153)]])[1]) == 2      # another point is news
+
+
+# The cruise: two such steps close under each other, each on two lines.
+def cruise(one, two):
+    return [TITLE, line("Cruise", 112, 1526), line("Press to notify cabin crew to serve", 146, green=one), line("meals via intercom", 174, green=one),
+            line("Press to inform passengers of", 206, green=two), line("cruise status via intercom", 234, green=two), line("Hold + C] to skip to descent", 270)]
+assert [done for _, done in panel(cruise(True, False))[1]] == [True, False, False], panel(cruise(True, False))
+assert flight([cruise(False, False)] * 3 + [cruise(True, False)] * 5 + [cruise(True, True)] * 9)[0] == 2
+assert len(flight([cruise(False, False)] * 3 + [cruise(True, False)] * 3)[1]) == 4      # both lists, and both keys we pressed
+
+
+# The radio passes on what it reads.
+class Sim:
+    def subscribe(self, _): return 1
+class Reader:
+    error, latest = None, (1, shown(False), (1920, 1080))
+radio, got = Radio(Sim(), Reader(), lambda: True), []
+radio.steps = type("S", (), dict(step=lambda _, lines, now: got.append(len(lines))))()
+radio._read_screen(type("P", (), dict(phase=None))(), 5.0, dict(towered=0, cleared_takeoff=0, callsign="RAW5810"))
+assert got == [len(shown(False))]
+
+# In the Career a step to descend or to land is the permission for it, even if ATC says nothing.
+def sent_down(text, times=3, green=False, career=True):
+    told = []
+    radio = Radio(Sim(), Reader(), lambda: True)
+    radio.career, radio.steps = career, Steps(lambda: True, lambda *_: None)
+    pilot = type("P", (), dict(phase="CIRCUIT", allow_descent=lambda _: told.append("down"), allow_landing=lambda _: told.append("land")))()
+    for n in range(times):
+        radio.reader.latest = (n, [TITLE, line("Descent", 112, 1526), line(text, 153, green=green), line("Hold + to skip to descent", 203)], (1920, 1080))
+        radio._read_screen(pilot, 5.0 + n, dict(towered=0, cleared_takeoff=0, callsign="RAW5810"))
+    return set(told)
+assert sent_down("Descend to 600m") == {"down"} and sent_down("Land on runway 34R") == {"down", "land"}
+assert not sent_down("Fly to CAMEL") and not sent_down("Descend to 600m", times=1) and not sent_down("Descend to 600m", green=True)
+assert not sent_down("Descend to 600m", career=False)
+print("mission steps: all passed")

@@ -1,14 +1,15 @@
-"""After landing: find a free parking spot and a way to it on the game's own taxiway map, and drive there."""
+"""On the ground: find a way on the game's own taxiway map, to a free parking spot or to the runway, and drive it."""
 import heapq
 import itertools
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pilot import Controls, clamp, wrap
 
 TAXI, RUNWAY, PARKING, PATH = 1, 2, 3, 4        # the kinds of path an aircraft may use
 RAMPS = {2: "ramp", 3: "ramp", 4: "ramp"}       # parking for small, medium and large general aviation
+GATES = {8, 9, 10}      # at the terminal: small, medium, heavy
 LETTERS = {0: "", 1: "parking", 2: "north parking", 3: "north-east parking", 4: "east parking",
            5: "south-east parking", 6: "south parking", 7: "south-west parking", 8: "west parking",
            9: "north-west parking", 10: "gate", 11: "dock"}
@@ -16,6 +17,10 @@ LETTERS = {0: "", 1: "parking", 2: "north parking", 3: "north-east parking", 4: 
 
 class NoWay(Exception):
     pass
+
+
+class AtRunway(NoWay):
+    """We already stand where the way out would end."""
 
 
 @dataclass
@@ -37,9 +42,14 @@ class Ground:
     paths: list                                     # [(kind, a, b)]; b is a parking index if kind is PARKING
     spots: list
     runways: list = field(default_factory=list)     # [(x, y, heading, length, width)], x and y of the middle
+    holds: list = field(default_factory=list)       # numbers of the nodes where one waits before a runway
+    enough: float = 800.0                           # m of runway ahead that we want for a take-off
 
     def xy(self, lat, lon):
         return (lon - self.lon) * 111320.0 * math.cos(math.radians(self.lat)), (lat - self.lat) * 111132.0
+
+    def latlon(self, p):
+        return self.lat + p[1] / 111132.0, self.lon + p[0] / (111320.0 * math.cos(math.radians(self.lat)))
 
 
 @dataclass
@@ -54,26 +64,51 @@ class Thing:
 def ground_from(airport, taxiways):
     """Ground out of what SimConnect.airport() and .taxiways() return."""
     g = Ground(taxiways["lat"], taxiways["lon"], taxiways["points"], taxiways["paths"],
-               [Spot(x, y, kind, radius, heading, spot_name(name, number))
-                for x, y, kind, radius, heading, name, number in taxiways["parking"]])
+               [Spot(x, y, kind, radius, heading, spot_name(name, number, *suffix))
+                for x, y, kind, radius, heading, name, number, *suffix in taxiways["parking"]])
+    g.holds = list(taxiways.get("holds", ()))
     g.runways = [(*g.xy(r["lat"], r["lon"]), r["heading"], r["length"], r["width"]) for r in airport["runways"]]
     return g
+
+
+UNKNOWN = 4.0                       # m around the middle of a vehicle: the game does not tell how big it is
+SMALL = {"ASO_Tug02": 3.0}          # a towing tractor, at most 5 x 2.5 m
+
+
+def size(span, title=""):
+    """Metres from the middle of an aircraft (its wing span in feet) or a vehicle that must stay clear."""
+    if span:
+        return 0.35 * span * 0.3048
+    return next((m for name, m in SMALL.items() if title.startswith(name)), UNKNOWN)
 
 
 def things_around(ground, around, lat, lon):
     """What SimConnect.look_around() found, without ourselves."""
     here, out = ground.xy(lat, lon), []
     for found in around.values():
-        for a, b, speed, span in found:
+        for a, b, speed, span, *title in found:
             p = ground.xy(a, b)
             if math.dist(p, here) > 4.0:
-                out.append(Thing(*p, 0.35 * span * 0.3048 if span else 4.0, speed))
+                out.append(Thing(*p, size(span, *title), speed))
     return out
 
 
-def spot_name(name, number):
+# Spots that are no parking spots:
+EXIT = -1       # the place to stop after leaving the runway
+HOLD = -2       # the place to wait before the take-off runway
+LINEUP = -3     # on that runway, ready to go
+ARRIVED = {EXIT: "clear of the runway", HOLD: "at the hold line", LINEUP: "lined up"}
+
+
+def spot_name(name, number, suffix=0):
+    """suffix: a letter after the number, given like the gates' letters before it: 12 is A."""
     text = LETTERS.get(name) or (f"gate {chr(65 + name - 12)}" if 12 <= name < 38 else "parking")
-    return f"{text} {number}"
+    return f"{text} {number}" + (chr(65 + suffix - 12) if 12 <= suffix < 38 else "")
+
+
+def is_big(half):
+    """An airliner: needs wider turns, and its nose and tail are far from the point the game calls its position."""
+    return half > 12.0
 
 
 def off_segment(p, a, b):
@@ -100,25 +135,60 @@ def bearing(a, b):
     return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
 
 
-def plan(ground, lat, lon, heading, span, things=()):
-    """(points, Spot): the cheapest way to a free ramp spot, without entering any other runway."""
+def roomy(ground, spot, half):
+    """Do our wings fit there? A little over the circle of the spot is fine where the next spot is well away."""
+    return spot.radius >= half or (spot.radius >= half - 1.5 and all(
+        math.dist((spot.x, spot.y), (o.x, o.y)) - o.radius > half + 3.0 for o in ground.spots if o is not spot))
+
+
+SHORT = 6       # m before the point of a spot where we may stop: the tractor that will push us back waits there
+
+
+def stop_at(p, spot, usable):
+    """The point to stop at when we come from p: the spot's own, or a little before it if something stands ahead.
+    None if we cannot get in."""
+    far = math.dist(p, (spot.x, spot.y))
+    for short in range(SHORT + 1):
+        if short and far < short + 10.0:
+            break
+        k = 1.0 - short / max(far, 0.1)
+        q = (p[0] + (spot.x - p[0]) * k, p[1] + (spot.y - p[1]) * k)
+        if usable(p, q):
+            return q
+    return None
+
+
+def plan(ground, lat, lon, heading, span, things=(), only=None):
+    """(points, Spot): the cheapest way to a free ramp spot, without entering any other runway.
+    only: the name of the one spot that will do."""
     here, half = ground.xy(lat, lon), span / 2
     ours = next((r for r in ground.runways if in_strip(here, r, 5.0)), None)
     others = [r for r in ground.runways if r is not ours]
     clear = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things)
     usable = lambda a, b: not any(crosses(a, b, r) for r in others) and clear(a, b)
 
-    ways = {}           # node -> [(node or ("spot", n), length)]
+    ways, nodes, ends = {}, list(ground.nodes), {}      # ways: node -> [node or ("spot", n)]
     for kind, a, b in ground.paths:
-        p = ground.nodes[a]
+        p = nodes[a]
         if kind == PARKING:
             s = ground.spots[b]
-            if s.kind in RAMPS and s.radius >= half and usable(p, (s.x, s.y)):
-                ways.setdefault(a, []).append(("spot", b))
-        elif kind in (TAXI, RUNWAY, PATH) and usable(p, ground.nodes[b]):
-            ways.setdefault(a, []).append(b)
-            ways.setdefault(b, []).append(a)
-    where = lambda n: (ground.spots[n[1]].x, ground.spots[n[1]].y) if isinstance(n, tuple) else ground.nodes[n]
+            if (s.kind in RAMPS or s.kind in GATES and (only or is_big(half))) and only in (None, s.name) and roomy(ground, s, half):
+                end = stop_at(p, s, usable)
+                if end:
+                    ways.setdefault(a, []).append(("spot", b))
+                    ends[b] = end
+        elif kind in (TAXI, RUNWAY, PATH) and usable(p, nodes[b]):
+            # Long taxiways in pieces, so that we can join them anywhere.
+            q, before = nodes[b], a
+            pieces = 1 if kind == RUNWAY else int(math.dist(p, q) / 20.0) + 1
+            for i in range(1, pieces + 1):
+                if i < pieces:
+                    nodes.append((p[0] + (q[0] - p[0]) * i / pieces, p[1] + (q[1] - p[1]) * i / pieces))
+                here_on = b if i == pieces else len(nodes) - 1
+                ways.setdefault(before, []).append(here_on)
+                ways.setdefault(here_on, []).append(before)
+                before = here_on
+    where = lambda n: ends[n[1]] if isinstance(n, tuple) else nodes[n]
 
     def turn_cost(before, after):
         turn = abs(wrap(after - before))
@@ -128,7 +198,7 @@ def plan(ground, lat, lon, heading, span, things=()):
     queue, best, came = [], {}, {}
     ticket = itertools.count()      # so that the queue never compares nodes
     for n in ways:
-        p = ground.nodes[n]
+        p = nodes[n]
         far, way = math.dist(here, p), bearing(here, p)
         if ours:
             fits = in_strip(p, ours, 0.0) and 25 < far < 1500 and abs(wrap(way - heading)) < 50
@@ -147,7 +217,7 @@ def plan(ground, lat, lon, heading, span, things=()):
             while step:
                 points.append(where(step[0]))
                 step = came.get(step)
-            return [here] + points[::-1], ground.spots[n[1]]
+            return [here] + points[::-1], replace(ground.spots[n[1]], x=points[0][0], y=points[0][1])
         for m in ways.get(n, ()):
             if (m, n) in best or m == before:
                 continue
@@ -166,11 +236,224 @@ def plan(ground, lat, lon, heading, span, things=()):
     raise NoWay("no free parking spot can be reached without crossing another runway")
 
 
+def take_off_end(airport, ground, name=None, wind=(0.0, 0.0)):
+    """(name, runway) to take off from; the runway as in Ground.runways, but with our heading.
+    name: what ATC says ("01", "20R"); without it, the best one for the wind (degrees true it comes from, kt)."""
+    choices = []
+    for r, (x, y, heading, length, width) in zip(airport["runways"], ground.runways):
+        for i, (number, letter) in enumerate(r.get("ends", ())):
+            called = f"{number:02d}" + ("", "L", "R", "C")[letter if letter < 4 else 0]
+            course = (heading + 180.0 * i) % 360
+            against = wind[1] * math.cos(math.radians(wind[0] - course))
+            choices.append((called, (x, y, course, length, width), against))
+    asked = (name or "").strip().upper().zfill(3 if (name or " ").strip()[-1:].isalpha() else 2)
+    for called, runway, _ in choices:
+        if called == asked:
+            return called, runway
+    choices = [c for c in choices if c[1][3] >= ground.enough and c[2] > -5.0]
+    if not choices:
+        raise NoWay("no runway here is long enough" + (f" (ATC said {name})" if name else ""))
+    called, runway, _ = max(choices, key=lambda c: min(c[2], 15.0) * 100 + c[1][3])
+    return called, runway
+
+
+
+
+def along(p, runway):
+    """(metres from the start of the runway, metres right of its centreline)"""
+    x, y, heading, length, _ = runway
+    h, e, n = math.radians(heading), p[0] - x, p[1] - y
+    return length / 2 + e * math.sin(h) + n * math.cos(h), e * math.cos(h) - n * math.sin(h)
+
+
+def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
+    """The way from here to a stand on the runway, pointing down it: [(x, y)]. Raises NoWay.
+    Enters no other runway, and prefers to have all of this one ahead.
+    anywhere: may also turn round where the map shows no taxiway or parking spot."""
+    half = span / 2
+    others = [r for r in ground.runways if math.dist(r[:2], runway[:2]) > 1.0]
+    clear = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things)
+    usable = lambda a, b: not any(crosses(a, b, r) for r in others) and clear(a, b)
+    ways, goals = {}, {}
+    for n, p in enumerate(ground.nodes):
+        start, right = along(p, runway)
+        if abs(right) < 5.0 and -30.0 < start <= runway[3] - ground.enough:
+            goals[n] = max(0.0, start)
+    nodes = list(ground.nodes)
+    for kind, a, b in ground.paths:
+        if kind in (TAXI, PATH) and usable(nodes[a], nodes[b]):
+            # Long ones in pieces, so that we can join them anywhere.
+            (ax, ay), (bx, by) = nodes[a], nodes[b]
+            n, before = int(math.dist(nodes[a], nodes[b]) / 20.0) + 1, a
+            for i in range(1, n + 1):
+                if i < n:
+                    nodes.append((ax + (bx - ax) * i / n, ay + (by - ay) * i / n))
+                here_on = b if i == n else len(nodes) - 1
+                ways.setdefault(before, []).append(here_on)
+                ways.setdefault(here_on, []).append(before)
+                before = here_on
+    if not goals:
+        raise NoWay("no taxiway leads to a good part of that runway")
+
+    def turn_cost(before, after):
+        turn = abs(wrap(after - before))
+        return None if turn > 110 else 0.6 * turn
+
+    queue, best, came = [], set(), {}
+    ticket = itertools.count()
+    # Straight on; or first turn round on the side where there is room.
+    starts = [(here, heading, [here], 0.0)]
+    for arc, room in turns(here, heading, things, half, None if anywhere else ground):
+        if room > 2.0:
+            starts.append((arc[-1], heading + 180.0, [here] + arc, 150.0 + 5.0 * max(0.0, 10.0 - room)))
+    for k, (p, course, _, cost) in enumerate(starts):
+        for n in ways:
+            q = nodes[n]
+            far, way = math.dist(p, q), bearing(p, q)
+            if 5 < far < 80 and abs(wrap(way - course)) < 60 and clear(p, q):
+                heapq.heappush(queue, (cost + 1.5 * far + turn_cost(course, way), next(ticket), n, -1 - k, way))
+    while queue:
+        cost, _, n, before, way = heapq.heappop(queue)
+        if n == "there":
+            step, points = before, []
+            while step[1] >= 0:
+                points.append(nodes[step[0]])
+                step = came[step]
+            points.append(nodes[step[0]])
+            points = starts[-1 - step[1]][2] + points[::-1]
+            h, (start, right) = math.radians(runway[2]), along(points[-1], runway)
+            middle = points[-1][0] - right * math.cos(h), points[-1][1] + right * math.sin(h)
+            return points + [(middle[0] + d * math.sin(h), middle[1] + d * math.cos(h)) for d in (15.0, 50.0)]
+        if (n, before) in best:
+            continue
+        best.add((n, before))
+        if n in goals:
+            extra = turn_cost(way, runway[2])
+            if extra is not None:
+                heapq.heappush(queue, (cost + extra + 1.5 * goals[n], next(ticket), "there", (n, before), way))
+            continue            # never along the runway
+        for m in ways.get(n, ()):
+            if m == before or (m, n) in best:
+                continue
+            p, q = nodes[n], nodes[m]
+            on = way if math.dist(p, q) < 0.5 else bearing(p, q)
+            extra = turn_cost(way, on)
+            if extra is not None:
+                total = cost + math.dist(p, q) + extra
+                if total < came.get(("cost", m, n), 1e18):
+                    came["cost", m, n], came[m, n] = total, (n, before)
+                    heapq.heappush(queue, (total, next(ticket), m, n, on))
+    raise NoWay("no way to the runway from here")
+
+
+def push_distance(ground, here, heading, span, runway, things=()):
+    """How far a tug must push us straight back before we can drive to the runway: 0 if we can go now,
+    None if that does not help. The map knows no buildings, so only ground near its taxiways and spots will do."""
+    h, half = math.radians(heading), span / 2
+    behind = lambda d: (here[0] - d * math.sin(h), here[1] - d * math.cos(h))
+
+    def works(d):
+        p = behind(d)
+        if off_the_map(ground, p) > 10.0 or any(
+                off_segment((t.x, t.y), behind(5.0), behind(d + 8.0)) < t.reach + half + 2.0 for t in things if d):
+            return False
+        try:
+            way_out(ground, p, heading, span, runway, things, anywhere=False)
+            return True
+        except NoWay:
+            return False
+
+    if works(0):
+        return 0
+    sure = lambda d: all(works(x) for x in (d, d - 2, d + 2))       # the tug does not stop to the metre
+    d = next((d for d in range(10, 85, 2) if sure(d)), None)
+    return d + 5 if d and sure(d + 5) else d        # a little more room, if there is
+
+
+def until_hold(ground, points, runway, nose=8.0, span=0.0):
+    """The part of a way that ends before the runway: at the painted line if the map has it, else well clear."""
+    nose = 22.0 if is_big(span / 2) else nose
+    line = smooth(points)
+    enters = next((i for i, p in enumerate(line) if in_strip(p, runway, 2.0)), None)
+    if enters is None:      # the game's route ends on the line itself, but our nose must stay behind it
+        stop, enters = len(line) - 1, len(line)
+    else:
+        stop = next((i for i, p in enumerate(line) if in_strip(p, runway, 25.0)), enters)
+    for n in ground.holds:
+        i = min(range(enters), key=lambda i: math.dist(line[i], ground.nodes[n]), default=None)
+        if i is not None and math.dist(line[i], ground.nodes[n]) < 3.0 and enters - i < 200:
+            stop = min(stop, i)         # of two lines, the first one we come to
+    stop = int(stop - nose)
+    if stop < 3:
+        raise AtRunway("we already stand at the runway")
+    return line[:stop + 1]
+
+
+def off_runway(ground, points, runway, tail=12.0):
+    """A way from the runway to parking in two parts: until the whole aircraft is behind the painted line,
+    and the rest. Raises NoWay if it does not leave the runway or there is no room to stop behind the line."""
+    line = smooth(points)
+    leaves = max((i for i, p in enumerate(line) if in_strip(p, runway, 2.0)), default=-1) + 1
+    stop = next((i for i in range(leaves, len(line)) if not in_strip(line[i], runway, 25.0)), None)
+    if stop is None:
+        raise NoWay("that way does not leave the runway")
+    for n in ground.holds:
+        i = min(range(leaves, min(len(line), leaves + 200)), key=lambda i: math.dist(line[i], ground.nodes[n]))
+        if math.dist(line[i], ground.nodes[n]) < 3.0:
+            stop = max(stop, i)
+    stop = int(stop + tail)
+    if stop > len(line) - 15:
+        raise NoWay("no room to stop between the runway and the parking spot")
+    return line[:stop + 1], line[stop:]
+
+
+def game_way_out(text, icao, ground):
+    """The points of the game's own route to the take-off runway, or None."""
+    value = lambda key: (re.findall(rf"^{key}=(.*?)\s*$", text or "", re.M) or [""])[0]
+    steps = [tuple(map(int, s.split(",")[:2])) for s in re.findall(r"^TaxiRoute\.\d+=([-\d, ]+)", text or "", re.M)]
+    if value("TaxiRouteAirport") != icao or len(steps) < 2:
+        return None
+    try:
+        points = [(ground.spots[b].x, ground.spots[b].y) if kind == PARKING and node != a else ground.nodes[node]
+                  for (kind, a, b), node in ((ground.paths[p], n) for p, n in steps)]
+        kind, a, b = ground.paths[steps[-1][0]]
+        if kind == PARKING:         # that one leads to parking
+            return None
+        return points + [ground.nodes[a if steps[-1][1] == b else b]]
+    except IndexError:
+        return None
+
+
+def planned_runway(text, icao):
+    """Name of the runway that was chosen for the departure ("07L"), out of SimConnect.saved_state(); or None."""
+    part = re.search(r"^\[Departure\]\s*$(.*?)(?=^\[|\Z)", text or "", re.M | re.S)
+    value = lambda key: (re.findall(rf"^{key}=(.*?)\s*$", part[1], re.M) or [""])[0]
+    if not part or value("ICAO") != icao or not value("RunwayNumber").isdigit() or not 1 <= int(value("RunwayNumber")) <= 36:
+        return None
+    letter = value("RunwayDesignator")
+    return f"{int(value('RunwayNumber')):02d}" + (letter[0] if letter[:1] in tuple("LRC") else "")
+
+
+def planned_spot(text, icao):
+    """Name of the parking spot that was chosen for the arrival, out of SimConnect.saved_state(); or None."""
+    part = re.search(r"^\[Arrival\]\s*$(.*?)(?=^\[|\Z)", text or "", re.M | re.S)
+    value = lambda key: (re.findall(rf"^{key}=(.*?)\s*$", part[1], re.M) or [""])[0]
+    if not part or value("ICAO") != icao or not value("GateNumber").isdigit():
+        return None
+    named = {"PARKING": 1, "N_PARKING": 2, "NE_PARKING": 3, "E_PARKING": 4, "SE_PARKING": 5, "S_PARKING": 6,
+             "SW_PARKING": 7, "W_PARKING": 8, "NW_PARKING": 9, "GATE": 10, "DOCK": 11,
+             **{f"GATE_{chr(65 + i)}": 12 + i for i in range(26)}}.get(value("GateName"))
+    letter = re.fullmatch(r"GATE_([A-Z])", value("GateSuffix"))
+    if not named or not letter and value("GateSuffix") not in ("", "NONE"):
+        return None
+    return spot_name(named, int(value("GateNumber")), 12 + ord(letter[1]) - 65 if letter else 0)
+
+
 def game_route(text, icao, ground):
     """(points, Spot) of the way the game shows with blue arrows, out of SimConnect.saved_state(); or None."""
     value = lambda key: (re.findall(rf"^{key}=(.*?)\s*$", text or "", re.M) or [""])[0]
     steps = [tuple(map(int, s.split(",")[:2])) for s in re.findall(r"^TaxiRoute\.\d+=([-\d, ]+)", text or "", re.M)]
-    if value("TaxiRouteAirport") != icao or len(steps) < 2 or not value("ParkingIndex").isdigit():
+    if value("TaxiRouteAirport") != icao or len(steps) < 2 or not re.fullmatch(r"-?\d+", value("ParkingIndex")):
         return None
     index, points = int(value("ParkingIndex")), []
     try:
@@ -180,6 +463,10 @@ def game_route(text, icao, ground):
                 points.append((ground.spots[b].x, ground.spots[b].y))
             else:
                 points.append(ground.nodes[node])
+        if index < 0:       # just landed: this only leads off the runway, to the far end of the last path
+            _, a, b = ground.paths[steps[-1][0]]
+            points.append(ground.nodes[a if steps[-1][1] == b else b])
+            return points, Spot(*points[-1], EXIT, 0.0, 0.0, "the first taxiway")
         spot, (kind, _, last) = ground.spots[index], ground.paths[steps[-1][0]]
     except IndexError:
         return None
@@ -205,8 +492,32 @@ def without_hooks(points):
     return points
 
 
-def join(points, here, heading, things, half, runways=()):
-    """The way from where we stand into a route that is already given. Raises NoWay if it is not near."""
+def off_the_map(ground, p):
+    """Metres from p to the nearest taxiway or parking spot."""
+    ways = [(ground.nodes[a], ground.nodes[b]) for kind, a, b in ground.paths if kind in (TAXI, PATH)]
+    return min([off_segment(p, a, b) for a, b in ways] + [max(0.0, math.dist(p, (s.x, s.y)) - s.radius) for s in ground.spots] or [0.0])
+
+
+def turns(here, heading, things, half, ground=None):
+    """Two half circles to turn round in, left and right: [(points, metres of room beside our wings)].
+    With `ground`, leaving its taxiways and spots by 10 m counts as no room."""
+    out = []
+    for side in (-1, 1):
+        r, h = 22.0 if is_big(half) else 13.0, math.radians(heading)
+        middle = here[0] + side * r * math.cos(h), here[1] - side * r * math.sin(h)
+        arc = []
+        for step in range(1, 10):
+            a = h - side * math.pi / 2 + side * math.radians(20 * step)
+            arc.append((middle[0] + r * math.sin(a), middle[1] + r * math.cos(a)))
+        out.append((arc, min([math.dist(p, (t.x, t.y)) - t.reach - half for p in arc for t in things] or [99.0])))
+        if ground and max(off_the_map(ground, p) for p in arc) > 10.0:
+            out[-1] = arc, 0.0
+    return out
+
+
+def join(points, here, heading, things, half, runways=(), ground=None):
+    """The way from where we stand into a route that is already given. Raises NoWay if it is not near.
+    ground: see turns()."""
     points = without_hooks(points)
     line = [points[0]]
     for a, b in zip(points, points[1:]):
@@ -223,18 +534,11 @@ def join(points, here, heading, things, half, runways=()):
             return [here] + line[i:]
     # It begins behind us: turn round on the side with more room.
     best = None
-    for side in (-1, 1):
-        r, h = 13.0, math.radians(heading)
-        middle = here[0] + side * r * math.cos(h), here[1] - side * r * math.sin(h)
-        arc = []
-        for step in range(1, 10):
-            a = h - side * math.pi / 2 + side * math.radians(20 * step)
-            arc.append((middle[0] + r * math.sin(a), middle[1] + r * math.cos(a)))
+    for arc, room in turns(here, heading, things, half, ground):
         for i in range(near, min(len(line) - 1, near + 40)):
             way = bearing(arc[-1], line[i])
             if (math.dist(arc[-1], line[i]) > 25 and abs(wrap(way - heading - 180)) < 50
                     and abs(wrap(bearing(line[i], line[i + 1]) - way)) < 60):
-                room = min([math.dist(p, (t.x, t.y)) - t.reach - half for p in arc for t in things] or [99.0])
                 if room > 2.0 and (best is None or room > best[0] + 5.0):
                     best = room, [here] + arc + line[i:]
                 break
@@ -262,18 +566,28 @@ class Taxi:
     FAST, SLOW = 6.0, 1.5           # m/s
     SIDEWAYS, STOPPING = 0.6, 0.35  # m/s^2: in the bends, and when slowing down
     CREEP = 0.2                     # m/s^2 the propeller gives with the lever at the bottom
+    TOP = 30.0                      # the most lever, percent
+    PEDAL = 0.5                     # brake pedal for 1 m/s^2
 
     def __init__(self, ground, points, spot, span, log=print):
         self.ground, self.spot, self.half, self.log = ground, spot, span / 2, log
-        self.way = smooth(points)
+        self.big = is_big(self.half)
+        if self.big:
+            # Measured in the 737: with 46% of the brakes it slows by only 0.2 m/s^2 against the idling engines.
+            self.CREEP, self.TOP, self.FAST, self.PEDAL, self.STOPPING = 0.12, 32.0, 7.0, 1.4, 0.22
+        self.light = self.half < 6.5
+        if self.light:          # a Cessna 172 stood still with 19% of the lever: that is no more than idling
+            self.TOP = 50.0
+        self.way = smooth(points, reach=16 if self.big else 7)
         self.phase, self.result, self.on_autopilot = "TAXI", None, False
         self.hold = False               # ATC says stop
         self.things = []
         self.out = Controls(ground_idle=True, lever=0.0, brake=0.3)
         self.i = 0                      # how far along the way we are
-        self.turn = 5.3                 # degrees of turn per metre rolled at full rudder (measured in the Caravan)
+        self.turn = 4.7 if self.big else 5.3    # degrees of turn per metre rolled at full rudder (measured: 737, Caravan)
         self._rudder = self._push = self._waited = 0.0
         self._last = self._yaw = None
+        self._v = self._gain = 0.0      # speed, and how fast it grows, smoothed
         self.off = 0.0                  # metres beside the way now
         self.worst = 0.0                # furthest from the way, m
         self._speeds = self._speed_limits()
@@ -322,6 +636,8 @@ class Taxi:
         self._last = s
         here, h = self.ground.xy(s.lat, s.lon), math.radians(s.hdg)
         v = s.ve * math.sin(h) + s.vn * math.cos(h)
+        self._gain += ((v - self._v) / dt - self._gain) * dt / (dt + 1.0)
+        self._v = v
         ahead = range(self.i, min(len(self.way), self.i + 15))
         self.i = min(ahead, key=lambda i: math.dist(here, self.way[i]))
         off, last = math.dist(here, self.way[self.i]), len(self.way) - 1
@@ -333,7 +649,7 @@ class Taxi:
             self.worst = max(self.worst, off)
 
         # Steer for a point a little ahead: that needs a bend of 2 sin(angle) / distance.
-        reach = 6.0 + 0.8 * max(v, 0.0)
+        reach = (11.0 if self.big else 6.0) + 0.8 * max(v, 0.0)
         aim = self.way[min(last, self.i + int(reach))]
         if left < reach:    # beyond the end, straight on
             a, b = self.way[max(0, last - 5)], self.way[-1]
@@ -343,7 +659,7 @@ class Taxi:
         bend = math.degrees(2.0 * math.sin(math.radians(angle)) / max(math.dist(here, aim), 4.0))   # degrees per metre
         self._rudder += (self.out.rudder - self._rudder) * dt / (dt + 0.35)
         if v > 1.5 and abs(self._rudder) > 0.15:        # learn how well this aircraft steers
-            seen = clamp(self._yaw / v / self._rudder, 1.5, 12.0)
+            seen = clamp(self._yaw / v / self._rudder, 0.4 if self.big else 1.5, 12.0)
             self.turn += (seen - self.turn) * dt / 4.0
         wrong = bend - self._yaw / max(v, 1.0)
         want = clamp((bend + 0.4 * wrong) / self.turn, -1.0, 1.0) if v > 0.3 else 0.0
@@ -361,16 +677,19 @@ class Taxi:
             push = -1.0
         else:
             gain = clamp(0.8 * (goal - v), -0.8, 0.4)
-            if abs(goal - v) < 1.5 or v < 0.5:      # near the speed, or not rolling yet
-                self._push = clamp(self._push + 0.15 * (goal - v) * dt, -0.3, 0.5)
+            # near the speed, not rolling yet, or the engines give less than we think and we do not get faster
+            if abs(goal - v) < 1.5 or v < 0.5 or goal > v and self._gain < 0.08:
+                self._push = clamp(self._push + 0.15 * (goal - v) * dt, -0.3, (1.5 if v < 0.5 else 0.9) if self.light else 0.5)
+            if self.light and v > goal:     # what got it rolling is too much now
+                self._push = max(-0.3, self._push - 0.6 * dt)
             push = gain - self.CREEP + self._push       # m/s^2 to add
-        lever = clamp(27.0 * push, 0.0, 30.0)
+        lever = clamp(27.0 * push, 0.0, self.TOP)
         self.out.lever += clamp(lever - self.out.lever, -30.0 * dt, 12.0 * dt)
-        self.out.brake += clamp(clamp(-0.5 * push, 0.0, 0.8) - self.out.brake, -1.5 * dt, 1.0 * dt)
+        self.out.brake += clamp(clamp(-self.PEDAL * push, 0.0, 1.0 if self.big else 0.8) - self.out.brake, -1.5 * dt, 1.0 * dt)
 
         self._waited = self._waited + dt if goal == 0.0 or v < 0.1 else 0.0
         if left <= 0.3 and abs(v) < 0.1:
-            self._finish(f"parked at {self.spot.name}")
+            self._finish(ARRIVED.get(self.spot.kind) or f"parked at {self.spot.name}")
         elif off > 8.0 and self.i > 20:
             self._finish("left the taxiway line")
         elif self._waited > (300.0 if self.hold else 180.0):

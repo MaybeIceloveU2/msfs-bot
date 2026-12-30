@@ -42,8 +42,16 @@ OPTION = re.compile(r"^\W*(\d)\s*[-\u2013\u2014.:]\s*(.+)$")       # "1 - Acknow
 ACKNOWLEDGE = re.compile(r"acknowledge|read ?back|\bwilco\b|\broger\b", re.I)
 # What to ask for, if the game offers it: before the take-off, and near the destination.
 ASK_TAKEOFF = re.compile(r"request.*take-?off|ready for (?:take-?off|departure)", re.I)
+ASK_OUT = re.compile(r"request taxi.*(?:straight|depart)", re.I)
+ASK_PATTERN = re.compile(r"request taxi.*pattern", re.I)
 ASK_PARKING = re.compile(r"request taxi.*parking", re.I)
 TUNE_GROUND = re.compile(r"tune\b.*\bground\b", re.I)
+GROUND_ON = re.compile(r"\bcontact ground on (\d{3}[.,]\d{1,3})", re.I)
+TUNE_TOWER = re.compile(r"tune\b.*\btower\b", re.I)
+TOWER_ON = re.compile(r"\btower on (\d{3}[.,]\d{3})", re.I)
+TUNE_NEXT = re.compile(r"tune\b.*\b(?:departure|approach|cent(?:er|re)|control|radar|tower)\b", re.I)
+CHECK_IN = re.compile(r"^contact\b", re.I)
+AIRPORT_LIST = re.compile(r"nearest airport", re.I)
 ASK_LANDING = re.compile(r"full.?stop|request.*land(?:ing)?\b", re.I)
 
 
@@ -55,6 +63,7 @@ class Runway:
     alt: float          # what the altimeter shows with the wheels on it, ft
     length: float       # m
     aim: float          # touchdown zone, m from the start
+    papi: tuple = ()    # its PAPI lights: (m from the start, the angle in degrees that shows two white and two red)
 
 
 def runway_from(v):
@@ -120,6 +129,20 @@ def radio_window(lines):
     return paragraphs(rest, 2.3 * heights[len(heights) // 2]), options
 
 
+LETS_DOWN = re.compile(r"\bdescend\b|\bcleared\b.*\b(?:approach|land|option)\b|\bifr\b.*\bcancell?ed\b|\bcancell?ed ifr\b|"
+                       r"\bcancellation (?:received|approved)\b|\bdiscretion\b|\bsquawk vfr\b|\bradar services? terminated\b|"
+                       r"\bfrequency change approved\b|\b(?:enter|make|join)\b.*\b(?:downwind|base|straight)\b")
+
+
+def lets_land(text):
+    return bool(re.search(r"\bcleared\b.*\b(?:land|option|touch and go|approach)\b", text.lower()))
+
+
+def lets_down(text):
+    """ATC allows us to leave our altitude downwards. "You can cancel IFR" only offers it: we have to cancel first."""
+    return bool(LETS_DOWN.search(text.lower()))
+
+
 def interpret(text):
     """What an instruction asks for: {"go_around", "altitude", "heading", "hold"}."""
     said = text.lower().replace(",", "")
@@ -133,9 +156,15 @@ def interpret(text):
     m = re.search(r"\bheading\b(?: to| of)? *(\d{1,3})\b", said)
     if m and 0 < int(m[1]) <= 360:
         wants["heading"] = float(m[1])
+    if re.search(r"\bcleared\b.*\bapproach\b|\bresume own navigation\b|\bproceed direct\b|\bcontinue to\b", said):
+        wants.pop("heading", None)
+        wants["own_way"] = True
     if re.search(r"\bhold (?:position|short)\b|\bcancel take-?off\b", said):
         wants["hold"] = True
     if re.search(r"\b(?:continue|resume) taxi\b|\btaxi (?:to|via)\b", said) and "hold" not in wants:
+        wants["taxi"] = True
+    if re.search(r"\btaxi to (?:and hold short of )?runway\b", said):
+        wants.pop("hold", None)         # the hold line of the take-off runway is where the way ends anyway
         wants["taxi"] = True
     return wants
 
@@ -148,6 +177,7 @@ class Radio:
         self.values = None
         self.hold = False
         self.tower = None           # (MHz, lat, lon) of the destination: call it when near
+        self.destination = None     # its code, to pick it from the game's list of airports
         self.menu = None            # {number: answer} the game offers now; None if its radio window is closed
         self._serial = 0
         self._heard = []            # [(when, squeezed text)]
@@ -158,8 +188,23 @@ class Radio:
         self._waiting = None        # since when we wait for take-off clearance
         self._called = False
         self.arrived = False        # on the ground for good: no more take-offs
-        self.want_taxi = False      # ask for the way to parking
+        self._let_down = self._let_land = False     # ATC allowed the descent, the landing, before we came
+        self._line_up = None        # (MHz of the tower to wait with for the take-off, since when)
+        self.leaving = ASK_OUT      # how we asked to leave: ASK_OUT or ASK_PATTERN
+        self.want_taxi = None       # ask for a way: ASK_PARKING, ASK_OUT or ASK_PATTERN
+        self.taxiing = False        # on the way out: too early to ask for the take-off
+        self.behind = []            # MHz of the airport we came from: never to be tuned again on the way
+        self.departure = []         # MHz of all towers of the airport we leave: one of them gives the take-off
+        self.other_towers = []      # MHz of the destination's further towers
+        self._ack_seen = None       # since when the menu wants an acknowledgement
         self.taxi_given = False     # ATC gave it
+        self.ground = []            # MHz of the ground stations here, to ask in turn
+        self.steps = None           # steps.Steps, to do what the "Mission Steps" panel asks for
+        self.ifr = False            # ATC hands us from station to station
+        self.career = False         # the game's Career tunes and speaks for us: all it wants is Enter
+        self._offered = None        # (a station to tune, since when the menu offers it)
+        self.named_ground = None    # MHz, where ATC sent us after the landing
+        self._station = None        # (which of them, since when)
         self._told = {}
         self._reader_error = None
 
@@ -177,18 +222,28 @@ class Radio:
         v = self.poll()
         if v is None:
             return
+        if self._let_down and pilot.phase:
+            pilot.allow_descent()
+        if self._let_land and pilot.phase:
+            pilot.allow_landing()
         for key, text in (("cleared_takeoff", "cleared for take-off, runway {takeoff_rw}"),
                           ("cleared_landing", "cleared to land, runway {landing_rw}")):
             if v[key] and not self._told.get(key):
                 self.log("  ATC: " + text.format(**v))
+                if key == "cleared_landing":
+                    pilot.allow_descent()
+                    pilot.allow_landing()
             self._told[key] = v[key]
         tuned = (v["station"], v["station_type"], round(v["frequency"], 3))
         if self._told.get("tuned") != tuned:
             self.log(f"  radio: {tuned[0]} {tuned[1]} {tuned[2]:.3f}")
             self._told["tuned"] = tuned
+        if "altitude" not in self._told and pilot.phase and v["altitude"] > v.get("alt", v["altitude"]) + 2000.0:
+            self._told["altitude"] = v["altitude"]      # we take over in the air: an order from before the descent
         if v["altitude"] > 100 and self._told.get("altitude") != v["altitude"] and pilot.phase:
             self._told["altitude"] = v["altitude"]
-            pilot.assign_altitude(v["altitude"])
+            if not self.career:         # there it said 8,000 ft while the controller said 4,000: only his words count
+                pilot.assign_altitude(v["altitude"])
         if v["landing_rw"] not in ("", "None") and pilot.phase:
             runway = runway_from(v)
             if runway:
@@ -205,6 +260,12 @@ class Radio:
         if not self.reader.latest or self.reader.latest[0] == self._serial:
             return
         self._serial, lines, _ = self.reader.latest
+        if self.steps:
+            self.steps.step(lines, now)
+            if self.career and self.steps.down:     # in the Career that is the word to go by, ATC may stay silent
+                pilot.allow_descent()
+            if self.career and self.steps.land:
+                pilot.allow_landing()
         names, window = names_for(v), radio_window(lines)
         if window:
             texts, menu = window
@@ -220,6 +281,12 @@ class Radio:
             ours = [flat.index(n) for n in names if n in flat]
             if not ours and not RADIO_WORDS.search(text):
                 continue
+            if history and ours:                # said before we listened: may we still come down?
+                if lets_down(text):
+                    self._let_down = True
+                elif re.search(r"\bclimb\b", text.lower()):
+                    self._let_down = False
+                self._let_land = lets_land(text) or self._let_land and not re.search(r"\bgo[ -]?around\b", text.lower())
             if not self._new(flat, now) or history:
                 continue
             if self.notes:
@@ -232,6 +299,13 @@ class Radio:
                 self.log(f"  we said: {text}")
                 continue
             self.log(f"  ATC: {text}")
+            named = GROUND_ON.search(text)
+            if named:
+                self.named_ground = float(named[1].replace(",", "."))
+            if lets_down(text):
+                pilot.allow_descent()
+            if lets_land(text):
+                pilot.allow_landing()
             self._obey(interpret(text), pilot, v)
             if "CLEARED" in flat:
                 self.hold = False
@@ -252,24 +326,41 @@ class Radio:
         if self.menu is None:
             if self._blind and now > self._blind:       # to acknowledge is the first choice after ATC spoke
                 self._blind = None
+                if self.career:
+                    return
                 self.sim.event("ATC_MENU_1")
                 self.log("  bot: answering ATC without seeing the menu (choice 1)")
             return
+        if self.career:
+            return self._watch_career()
         for number, text in sorted(self.menu.items()):
             if ACKNOWLEDGE.search(text):
+                self._ack_seen = self._ack_seen or now
+                if now - self._ack_seen < 3.0:      # answering before ATC has spoken cuts it off
+                    return
+                if self.want_taxi and "taxi" in text.lower():       # it was given, even if we missed the words
+                    self.taxi_given = True
                 return self._choose(number, text, now)
-        if self.arrived:
-            if self.want_taxi and not self.taxi_given and not self._ask(ASK_PARKING, now):
-                if not any(ASK_PARKING.search(text) for text in self.menu.values()):
-                    self._ask(TUNE_GROUND, now, True)
+        self._ack_seen = None
+        if self.want_taxi:
+            if not self.taxi_given and not self._ask(self.want_taxi, now):
+                if not any(self.want_taxi.search(text) for text in self.menu.values()):
+                    self._tune_ground(now, v)
+            return
+        if self.arrived or self.taxiing:
             return
         if not pilot.phase and v["towered"] and not v["cleared_takeoff"]:
             self._waiting = self._waiting or now
-            if now - self._waiting > 8.0:
-                self._ask(ASK_TAKEOFF, now)
+            if now - self._waiting > 8.0 and self._ask(ASK_TAKEOFF, now):
+                self._line_up = v["frequency"], now
+            elif now - self._waiting > 8.0:
+                if self.departure and not any(ASK_TAKEOFF.search(text) for text in self.menu.values()):
+                    self._find_tower(now, v)
+        elif self.ifr and pilot.phase and self._next_station(now):
+            return
         elif self.tower and pilot.phase in ("CIRCUIT", "CRUISE") and not v["cleared_landing"]:
             mhz, lat, lon = self.tower
-            if math.hypot((lat - v["lat"]) * 111132, (lon - v["lon"]) * 111320 * math.cos(math.radians(lat))) < 18000:
+            if math.hypot((lat - v["lat"]) * 111132, (lon - v["lon"]) * 111320 * math.cos(math.radians(lat))) < (9000 if self.ifr else 18000):
                 if abs(v["frequency"] - mhz) > 0.004:
                     if now - self._chosen.get("tune", (0, -99.0))[1] > 10.0:
                         self._chosen["tune"] = (1, now)
@@ -277,6 +368,86 @@ class Radio:
                         self.sim.event("COM_RADIO_SET_HZ", round(mhz * 1e6))
                 elif not self._called:
                     self._called = self._ask(ASK_LANDING, now)
+                    if not self._called and not any(ASK_LANDING.search(text) for text in self.menu.values()):
+                        if self.other_towers and now - self._chosen.get("tune", (0, now))[1] > 40.0:
+                            self.other_towers.append(mhz)       # this one does not want us: the next
+                            self.tower = self.other_towers.pop(0), lat, lon
+                        else:
+                            self._pick_airport(now)
+
+    def _watch_career(self):
+        """In the Career the Mission Steps say when to speak, and steps.py presses Enter for them. Here we only listen."""
+        if self.want_taxi and any("taxi" in text.lower() and ACKNOWLEDGE.search(text) for text in self.menu.values()):
+            self.taxi_given = True
+
+    def _next_station(self, now):
+        """Under ATC's lead: tune the station we are handed to, and report there."""
+        if self._ask(CHECK_IN, now):
+            return True
+        offers = [(n, t) for n, t in sorted(self.menu.items()) if TUNE_NEXT.search(t) and not any(
+            abs(float(m.replace(",", ".")) - mhz) < 0.004 for m in re.findall(r"1\d\d[.,]\d{2,3}", t) for mhz in self.behind)]
+        if not offers:
+            self._offered = None
+            return False
+        if self._offered is None:
+            self._offered = now
+        if now - self._offered > 4.0:
+            self._choose(*offers[0], now)
+        return True
+
+    def _find_tower(self, now, v):
+        """At the hold line, and the menu offers no take-off: go where ground sends us, or try all stations."""
+        if self._line_up and now - self._line_up[1] < 300.0:
+            # That tower has us in its queue. Stay with it: on another frequency we would miss the clearance.
+            mhz = self._line_up[0]
+            if abs(v["frequency"] - mhz) > 0.004 and now - self._chosen.get("tower", (0, -99.0))[1] > 15.0:
+                self._chosen["tower"] = (1, now)
+                self.log(f"  bot: back to the tower on {mhz:.3f}")
+                self.sim.event("COM_RADIO_SET_HZ", round(mhz * 1e6))
+            return
+        if self._ask(TUNE_TOWER, now, True):        # ground names the right one of several towers
+            self._chosen["tower"] = (1, now)
+            named = next(filter(None, (TOWER_ON.search(text) for text in self.menu.values())), None)
+            if named:       # it may know us already and offer nothing until it is our turn
+                self._line_up = float(named[1].replace(",", ".")), now
+            return
+        if any(ASK_OUT.search(text) or ASK_PATTERN.search(text) for text in self.menu.values()):
+            wanted = any(self.leaving.search(text) for text in self.menu.values())
+            self._ask(self.leaving if wanted else re.compile(f"{ASK_OUT.pattern}|{ASK_PATTERN.pattern}", re.I), now)     # ground has not let us go yet
+            self._chosen["tower"] = (1, now)
+            return
+        if now - self._chosen.get("tower", (0, -99.0))[1] > 15.0:
+            stations = self.departure + self.ground[:1]
+            tuned = next((i for i, mhz in enumerate(stations) if abs(v["frequency"] - mhz) < 0.004), -1)
+            mhz = stations[(tuned + 1) % len(stations)]
+            self._chosen["tower"] = (1, now)
+            self.log(f"  bot: calling {'ground' if mhz in self.ground else 'the tower'} on {mhz:.3f}")
+            self.sim.event("COM_RADIO_SET_HZ", round(mhz * 1e6))
+
+    def _pick_airport(self, now):
+        """The menu can still be about another station; then the airport must be chosen from a list first."""
+        code = squeeze(self.destination or "").replace("O", "0")
+        for number, text in sorted(self.menu.items()):
+            if code and code in squeeze(text).replace("O", "0") and "ATIS" not in text.upper():        # the screen reader confuses O and 0
+                return self._choose(number, text, now)
+        if now - self._chosen["tune"][1] > 6.0 if "tune" in self._chosen else True:
+            return self._ask(AIRPORT_LIST, now, True)
+
+    def _tune_ground(self, now, v):
+        if not self.ground:         # not known: whatever the menu offers
+            return self._ask(TUNE_GROUND, now, True)
+        # The menu may still offer the ground station of the airport we came from, so go by our own list,
+        # but begin with the station ATC named, or the one we are on: once we leave it, it may forget us.
+        if self._station is None:
+            first = [m for m in self.ground if abs(m - (self.named_ground or v["frequency"])) < 0.02]
+            self.ground = first + [m for m in self.ground if m not in first]
+        if self._station is None or now - self._station[1] > (40.0 if self._station[0] == 0 and self.named_ground else 20.0):
+            n = 0 if self._station is None else (self._station[0] + 1) % len(self.ground)
+            self._station = n, now
+            mhz = self.ground[n]
+            if abs(v["frequency"] - mhz) > 0.004:
+                self.log(f"  bot: calling ground on {mhz:.3f}")
+                self.sim.event("COM_RADIO_SET_HZ", round(mhz * 1e6))
 
     def _ask(self, pattern, now, tuning=False):
         for number, text in sorted(self.menu.items()):
@@ -315,5 +486,7 @@ class Radio:
             pilot.order_go_around("ATC says so")
         if "altitude" in wants:
             pilot.assign_altitude(wants["altitude"])
+        if wants.get("own_way"):
+            pilot.own_navigation()
         if "heading" in wants:
             pilot.assign_heading(wrap(wants["heading"] + v["magvar"]) % 360)

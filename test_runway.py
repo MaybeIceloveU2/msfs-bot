@@ -1,0 +1,141 @@
+"""Is the runway long enough? The bot must work it out before the landing, and not land where it is not.
+
+    python test_runway.py           all cases
+    python test_runway.py NAME -v   one case, with the bot's own log
+"""
+import math
+import os
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+import atc
+from flight_model import Plane
+from jet import Jet, JetPilot
+from pilot import Aircraft, KT, Mission, Pilot
+from test_jet import GAME_737, JetPlane
+from test_pilot import GAME_CARAVAN, wind
+
+LAT, LON, FIELD = 13.9, 100.6, 300.0
+NO_WIND = (0.0, 0.0)
+
+
+def runway(length, heading=70.0):
+    """The strip that starts at LAT, LON and runs along 070; from its other end if the heading says so."""
+    a, there = math.radians(70.0), 0.0 if heading == 70.0 else length
+    return atc.Runway(LAT + there * math.cos(a) / 111132.0, LON + there * math.sin(a) / (111320.0 * math.cos(math.radians(LAT))),
+                      heading, FIELD + 4.0, length, 330.0)
+
+
+def tail(kt):
+    return wind(250, kt)
+
+
+# aircraft, length of the runway, wind, what else happens, what must come of it
+CASES = {
+    "737, calm": ("jet", 2100, NO_WIND, {}, "lands"),
+    "737, tailwind": ("jet", 2100, tail(18), {}, "circles"),
+    "737, tailwind, long runway": ("jet", 3200, tail(18), {}, "lands"),
+    "737, the wind drops": ("jet", 2100, tail(18), {"calm_after": 1}, "lands"),
+    "737, ATC turns the runway round": ("jet", 2100, tail(18), {"other_way": True}, "lands"),
+    "737, told to land anyway": ("jet", 2100, tail(18), {"any_length": True}, "lands"),
+    "Caravan, calm": ("prop", 1100, NO_WIND, {}, "lands"),
+    "Caravan, tailwind": ("prop", 1100, tail(15), {}, "circles"),
+    "Caravan, headwind": ("prop", 1000, wind(70, 12), {}, "lands"),
+}
+
+
+def fly(name, verbose=False):
+    kind, length, blowing, extra, wanted = CASES[name]
+    jet, log = kind == "jet", []
+    a = math.radians(250.0)
+    where = dict(lat=LAT + 12000 * math.cos(a) / 111132.0, lon=LON + 12000 * math.sin(a) / 108000.0, hdg=250.0, field=FIELD, wind=blowing)
+    mission = Mission(pattern_height=3000.0 if jet else 1000.0, runway=runway(length), land=True, any_length=extra.get("any_length", False))
+    say = print if verbose else log.append
+    if jet:
+        plane = JetPlane(airborne=(3000.0, 215.0), **where)
+        pilot = JetPilot(Jet(**{**GAME_737, "weight": plane.m}), mission, log=say)
+    else:
+        plane = Plane(**{**GAME_CARAVAN, **where}, airborne=(1000.0, 110.0))
+        pilot = Pilot(Aircraft(50, 68, flap_notches=2, turboprop=True), mission, log=say)
+    pilot.take_over(0.5)
+    controls, step, circled, gear_out, turned = pilot.update(plane.state()), 0, 0.0, 0.0, False
+    while plane.t < 4200 and not pilot.result and circled < 700:
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2:
+            continue
+        controls = pilot.update(plane.state())
+        if plane.ground and pilot.phase not in ("ROLLOUT", "FLARE"):
+            return name, False, f"on the ground in {pilot.phase}", log
+        if pilot.go_arounds >= extra.get("calm_after", 99):
+            plane.we = plane.wn = 0.0
+        if pilot._holding and pilot.phase == "CIRCUIT":
+            if extra.get("other_way") and not turned:
+                turned = True
+                pilot.assign_runway(runway(length, 250.0), "25")
+                continue
+            circled += 1 / 30
+            gear_out += (1 / 30) * controls.gear_down
+            if circled > 60 and abs(plane.h / 0.3048 - mission.pattern_height) > 250:
+                return name, False, f"circles at {plane.h / 0.3048:.0f} ft", log
+    if wanted == "circles":
+        good = circled >= 700 and pilot.go_arounds == 2 and plane.t < 4200 and gear_out < 20
+        return name, good, f"did not land: {pilot.go_arounds} approaches, circled for {circled / 60:.0f} min, {pilot.result}", log
+    if pilot.result != "landed and stopped":
+        return name, False, f"ended in {pilot.phase}: {pilot.result}", log
+    stop = pilot._to_xy(plane.lat, plane.lon)[0]
+    times = {"calm_after": 1, "other_way": 2}
+    good = stop < length and pilot.go_arounds == sum(n for k, n in times.items() if k in extra)
+    return name, good, f"stopped at {stop:.0f} of {length} m, {pilot.go_arounds} approaches broken off", log
+
+
+def sums():
+    """The formula alone, against real landings in the game."""
+    jet = lambda length, alt: (JetPilot(Jet(**{**GAME_737, "weight": 55565.0}), log=lambda text: None), atc.Runway(34.0, -111.0, 45.0, alt, length, 330.0))
+    # Sedona, 29 December: stopped after 1549 m with 10 to 16 kt behind us, 92 ft uphill. It must never be thought long enough.
+    pilot, sedona = jet(1558.5, 4752.0)
+    assert "landing needs" in pilot.why_not(sedona) and pilot._length is None and pilot.ac.approach > 130
+    pilot._use_runway(sedona)
+    pilot._uphill = 92.0 / 1558.5
+    bare = pilot.landing_distance(14.0 * KT / 1.5) / pilot.SPARE
+    assert 1549 <= bare < 1800, bare
+    assert pilot.landing_distance(-10 * KT) < pilot.landing_distance() < pilot.landing_distance(5 * KT) < pilot.landing_distance(10 * KT)
+    pilot, normal = jet(2990.0, 1082.0)
+    assert not pilot.why_not(normal)
+    # Caravan: 277 to 434 m from the touchdown to a stop, on runways where it touched down at 35 to 42 m/s.
+    small = Pilot(Aircraft(50, 68, flap_notches=2, turboprop=True), log=lambda text: None)
+    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 2000.0, 200.0))
+    assert not small.too_short(10 * KT) and small.landing_distance() < 1100
+    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 700.0, 200.0))
+    assert "without wind" in small.too_short() and "tailwind" in small.too_short(3.0) and "headwind" in small.too_short(-3.0)
+    small.m.any_length = True
+    assert not small.too_short()
+    # ATC may not send us to a runway that is too short, and says it only once.
+    said = []
+    pilot = JetPilot(Jet(**{**GAME_737, "weight": 55565.0}), Mission(runway=runway(3000), land=True), log=said.append)
+    pilot.take_over(0.5)
+    pilot.update(JetPlane(airborne=(3000.0, 215.0), lat=LAT, lon=LON, hdg=250.0, field=FIELD).state())
+    course = pilot.course
+    for _ in range(2):
+        pilot.assign_runway(runway(1500, 250.0), "25")
+    assert pilot.course == course and pilot._length == 3000 and sum("not going there" in text for text in said) == 1
+    return "the formula", True, "agrees with the real landings", []
+
+
+def main():
+    names = [a for a in sys.argv[1:] if a != "-v"]
+    if "-v" in sys.argv:
+        results = [fly(n, True) for n in names or CASES]
+    else:
+        with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+            results = ([] if names else [sums()]) + list(pool.map(fly, names or CASES))
+    for name, ok, text, log in results:
+        print(f"{'ok  ' if ok else 'FAIL'} {name:32} {text}")
+        if not ok:
+            print("      " + "\n      ".join(log[-12:]))
+    print(f"{sum(r[1] for r in results)} of {len(results)} passed")
+    return 0 if all(r[1] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

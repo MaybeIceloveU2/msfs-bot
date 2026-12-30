@@ -1,0 +1,267 @@
+"""The bot's brain for airliners with jet engines, such as the 737. The way round the circuit, to the
+destination and down the glide path is the same as for small aircraft (pilot.py); what differs is here:
+flaps by speed, slow engines, a long nose that must not touch down first nor scrape the tail, spoilers and reverse.
+"""
+import math
+from dataclasses import dataclass
+
+from pilot import FT, G, KT, Pilot, clamp
+
+
+@dataclass
+class Jet:
+    vs0: float                  # stall speed with full flaps and clean, as the game gives them: at the greatest weight
+    vs1: float
+    weight: float               # now, and the greatest, in the same unit
+    max_weight: float
+    flap_notches: int = 8       # 737: 1, 2, 5, 10, 15, 25, 30, 40
+    rotate: float = 0.0         # 0 = work it out
+    climb: float = 0.0
+    approach: float = 0.0
+    pitch_gain: float = 1.0
+    calm: float = 1.0
+    roll_gain: float = 1.0
+    turboprop: bool = False
+    brakes: float = 1.3         # m/s^2, and the drag and reverse per (m/s)^2: from the game's 737 landing at Sedona
+    drag: float = 4.5e-4
+
+    def __post_init__(self):
+        lighter = math.sqrt(clamp(self.weight / max(self.max_weight, 1.0), 0.3, 1.0))
+        self.vs0, self.vs1 = self.vs0 * lighter, self.vs1 * lighter
+        ref = 1.23 * self.vs0
+        n = self.flap_notches
+        # (handle position, lowest speed to fly with it), as in the 737's book: reference speed for full flaps + 70 ...
+        if n == 8:
+            self.steps = [(0, ref + 70), (1, ref + 50), (3, ref + 30), (5, ref + 20), (7, ref + 5)]
+        else:
+            self.steps = [(i, ref + 5 + 65 * (1 - i / n)) for i in range(n + 1)]
+        self.steps[0] = (0, max(self.steps[0][1], 1.28 * self.vs1))
+        self.take_off_flaps = 3 if n == 8 else (n + 1) // 2
+        self.land_flaps = self.steps[-1][0]
+        self.rotate = self.rotate or ref + 5
+        self.approach = self.approach or ref + 10
+        self.clean = self.steps[0][1] + 15
+        self.climb = self.climb or self.clean
+        self.pattern = self.usual = self.clean
+
+    def lowest(self, flaps):
+        """The lowest speed to fly with the flap handle there."""
+        return next((v for i, v in reversed(self.steps) if i <= flaps), self.steps[0][1])
+
+    def stall(self, flaps):
+        """About the stall speed with the flap handle there: most of the gain comes with the first notches."""
+        return self.vs1 - (self.vs1 - self.vs0) * math.sqrt(clamp(flaps / self.flap_notches, 0.0, 1.0))
+
+
+class JetPilot(Pilot):
+    SHAKING = 99.0              # it needs a strong hand, and is far too heavy to be shaken
+    PITCH_P, PITCH_I, PITCH_D = 0.10, 0.05, 0.10
+    SETTLE, SETTLE_LOW, TRIM_WAIT = 4.0, 4.0, 2.0
+    SPEED_P, SPEED_I, SPEED_D = 0.020, 0.0025, 0.05
+    ANSWER = 13.0, 30.0
+    FAST, SLOWING = 280.0, 15000.0      # kt above 10,000 ft on the way to another airport
+    TURN_BANK = 22.0            # degrees the turns are planned with
+    UP, DOWN, DOWN_HIGH = 2200.0, 1500.0, 2200.0        # ft/min; the last above 12,000 ft
+    HIGHEST = 38000.0
+    TAIL = 8.5                  # degrees of pitch at which the tail is still well clear of the ground
+    N1_TAKEOFF, N1_CLIMB = 92.0, 89.0
+    REVERSE_UNTIL = 65.0        # kt
+    HARD = 1.0
+    IDLE = 115.0, 100.0         # ft per km that is about all we lose with idle engines: the speedbrake comes out, goes in
+    STEP = 110.0                # what idle engines alone lose
+    SINK = 1e6                  # its path is planned by STEEP alone
+    STEEP_IFR = 140.0           # so fast, 200 ft per km would need more than DOWN
+
+    def __init__(self, aircraft, mission=None, log=print):
+        super().__init__(aircraft, mission, log)
+        self._nose = None       # the pitch we ask for while rotating
+        self._lean = 0.0        # rudder that a side wind needs on the ground
+        self._gaining = None    # the speed we ask for while the flaps come in
+        self.short = False      # the runway to land on
+
+    # ---- the aircraft
+
+    def _limit_torque(self, s, dt):
+        """The lever at the stop may turn the fan faster than it should."""
+        if s.n1 > 0:
+            most = self.N1_TAKEOFF if self.phase == "TAKEOFF" else self.N1_CLIMB
+            self._cap = clamp(self._cap + clamp(0.02 * (most - s.n1), -0.2, 0.05) * dt, 0.5, 1.0)
+
+    def _stall_margin(self, s):
+        load = 1.0 / math.sqrt(max(0.5, math.cos(math.radians(s.bank))))
+        return max(0.0, 1.1 * self.ac.stall(s.flaps) * load - s.ias)
+
+    def _flaps(self, s, target):
+        """The flaps for the speed we have: out before it gets too low for the present ones, in once it allows."""
+        now = self.out.flaps
+        settings = [i for i, _ in self.ac.steps]
+        k = max(range(len(settings)), key=lambda k: (settings[k] <= now, k))
+        if s.ias < self.ac.lowest(settings[k]) + 3.0 and k + 1 < len(settings) and target < self.ac.lowest(settings[k]) + 5.0:
+            k += 1
+        elif k > 0 and s.ias > self.ac.lowest(settings[k - 1]) + 3.0 and target >= self.ac.lowest(settings[k - 1]):
+            k -= 1
+        if s.flaps == now:      # one step after the other
+            self.out.flaps = settings[k]
+
+    def _slow_to(self, s, speed):
+        """The speed to ask the engines for on the way down to `speed`: never below what the flaps now out allow."""
+        self._flaps(s, speed)
+        return max(speed, self.ac.lowest(s.flaps))
+
+    def _steer_ground(self, s, x_y):
+        """As for small aircraft, but much of an airliner is tail, and a side wind pushes it all the way."""
+        dt = min(s.t - self._last.t, 0.25)
+        super()._steer_ground(s, x_y)
+        if s.ias > 25:
+            aim = self.course - clamp(0.9 * x_y[1] * 20.0 / max(s.ias, 20.0), -12.0, 12.0)
+            err = (aim - s.hdg + 180.0) % 360.0 - 180.0
+            self._lean = clamp(self._lean + 0.025 * clamp(err, -6.0, 6.0) * dt, -0.5, 0.5)
+        else:
+            self._lean *= max(0.0, 1.0 - dt)
+        self.out.rudder = clamp(1.6 * self.out.rudder + self._lean, -1.0, 1.0)
+
+    # ---- a short runway: touch down early, firmly and slowly, then brake with all there is
+
+    def _use_runway(self, runway):
+        super()._use_runway(runway)
+        self.short = runway.length < 2200.0
+        if self.short:
+            self.aim = min(self.aim, max(200.0, 0.15 * runway.length))
+            self.SOFT, self.FLARE_CUT, self.FLARE_TIME, self.FLOAT = -260.0, 0.30, 3.4, 2.0
+            self.ac.approach = min(self.ac.approach, self.ac.lowest(self.ac.land_flaps) + 1.0)
+
+    # ---- shape of the flight
+
+    def _circuit_shape(self, alt=None):
+        side = 1.0 if self.m.right_pattern else -1.0
+        speed = self.ac.pattern * KT * 1.05 + 5.0
+        radius = speed ** 2 / (G * math.tan(math.radians(self.TURN_BANK)))
+        off = side * max(7400.0, 2.3 * radius)
+        intercept = ((alt or self.pattern_alt) - self.alt0) * FT / self.glide
+        return off, radius, self.aim - intercept - max(4000.0, 1.3 * radius)
+
+    def _autopilot_target(self, s):
+        target = super()._autopilot_target(s)
+        if target:
+            target.up, target.down = self._up(s, self._speed), -self._down(s, self._speed)
+        return target
+
+    # ---- height by the elevator, speed by the engines
+
+    def _up(self, s, speed):
+        return clamp(self.UP + 90.0 * (s.ias - speed + 5.0), 500.0, self.UP)
+
+    def _down(self, s, speed):
+        most = self.DOWN_HIGH if s.alt > 12000.0 else self.DOWN
+        return clamp(-most + 60.0 * (s.ias - speed - 8.0), -most, -400.0)
+
+    def _hold_altitude(self, s, dt, alt, speed):
+        alt = max(alt, s.alt - s.agl + 500.0)
+        self._alt_goal, self._speed = alt, speed
+        if not self.on_autopilot:
+            err = alt - s.alt
+            self._hold_vs(s, dt, clamp(4.5 * err, self._down(s, speed), self._up(s, speed)), hi=15.0)
+        self._hold_speed(s, dt, speed)
+
+    # ---- phase by phase
+
+    def start(self, s):
+        super().start(s)
+        if self.phase == "TAKEOFF":
+            self.out.flaps = self.ac.take_off_flaps
+
+    def _do_takeoff(self, s, dt):
+        if self._nose is None:
+            if s.on_ground and s.flaps != self.out.flaps:       # flaps first
+                self.out.brake, self.out.throttle = 0.6, 0.0
+                self._phase_t = s.t
+                return
+        super()._do_takeoff(s, dt)
+        if self.phase == "TAKEOFF" and (s.ias >= self.ac.rotate or not s.on_ground):
+            # Lift the nose slowly, and not too far while the tail is near the ground.
+            most = self.TAIL if s.agl < 15 else 14.0
+            self._nose = min(most, (s.pitch if self._nose is None else self._nose) + 2.7 * dt)
+            self._hold_pitch(s, dt, self._nose - self._stall_margin(s))
+
+    def _climb_speed(self, s):
+        """Hold the take-off speed first, then gain speed and take the flaps in."""
+        height = s.alt - self.alt0
+        if height < 1000.0:
+            self._gaining = None
+            return self.ac.rotate + 25.0
+        self._flaps(s, self.ac.climb)
+        if self._gaining is None:
+            self._gaining = max(s.ias, self.ac.rotate + 25.0)
+        self._gaining = min(self.ac.climb, max(self._gaining + 1.5 * (s.t - self._last.t), s.ias))
+        return self._gaining
+
+    def _do_climb(self, s, dt):
+        self._follow(s, dt, (0.0, 0.0), (1000.0, 0.0), max_bank=15.0)
+        self._hold_altitude(s, dt, self.pattern_alt, self._climb_speed(s))
+        if s.alt - self.alt0 > 0.7 * self.m.pattern_height and self.out.flaps == 0 or s.alt > self.pattern_alt - 200:
+            if self.m.destination and not self._arriving:
+                self._begin_route(s)
+            else:
+                self._plan_circuit(s)
+            self._enter("CIRCUIT", s)
+
+    def _do_circuit(self, s, dt):
+        super()._do_circuit(s, dt)
+        self.out.spoilers = "half" if self.phase == "CIRCUIT" and self._too_high(s) else "in"
+
+    def _too_high(self, s):
+        """Idle engines alone will not bring us down in the way that is left: half of the speedbrake."""
+        out = self.out.spoilers == "half"
+        spare = s.alt - self.pattern_alt
+        if not (self._descended or self._stepping) or len(self._legs) < 2 or s.flaps or self.out.gear_down or s.agl < 1500.0 or spare < (300.0 if out else 1000.0):
+            return False
+        ahead = self._limits_ahead(s) if self._stepping else []
+        if ahead:
+            need = max((s.alt - high) / max(away / 1000.0, 1.0) for away, _, high in ahead)
+            return need > self.IDLE[out] and s.ias > self._speed - (10.0 if out else 3.0)
+        path = [self._to_xy(s.lat, s.lon), *(b for _, b, _ in self._legs[:-1])]
+        left = sum(math.dist(a, b) for a, b in zip(path, path[1:])) / 1000.0
+        return spare / max(left, 1.0) > self.IDLE[out] and s.ias > self._speed - (10.0 if out else 3.0)
+
+    def _circuit_speed(self, s, on_base):
+        if on_base:
+            return self._slow_to(s, self.ac.lowest(self.ac.take_off_flaps) + 5.0)
+        if len(self._legs) == 2 and self.m.destination is None or self._descended:
+            return self._slow_to(s, self.ac.steps[0][1] + 5.0)
+        self._flaps(s, self.ac.pattern)
+        # Near a runway that we measure first: a wide turn at high speed would miss it.
+        slow = self.m.survey and math.hypot(*self._to_xy(s.lat, s.lon)) < 35000.0
+        if self.m.destination and self._arriving and s.alt > 10200.0 and s.flaps == 0 and not self.go_arounds and not slow:
+            return max(self.FAST, self.ac.pattern)
+        return self.ac.pattern
+
+    def _final_speed(self, s, height):
+        """Gear and flaps in steps; ready to land a good thousand feet above the runway."""
+        self.out.gear_down = True
+        if not self._on_path:
+            return self._slow_to(s, self.ac.lowest(self.ac.take_off_flaps) + 5.0)
+        self.out.spoilers = "armed"
+        return self._slow_to(s, self.ac.approach if height < 2200.0 else self.ac.steps[-2][1] + 5.0)
+
+    FLARE_TIME, FLARE_LEAD, FLARE_CUT, SOFT = 3.0, 2.0, 0.12, -130.0
+    FLARE_HEIGHTS = 20.0, 45.0
+
+    def _go_around(self, s, why):
+        super()._go_around(s, why)
+        self.out.spoilers = "in"
+        self.out.flaps = 5 if self.ac.flap_notches == 8 else self.ac.take_off_flaps
+
+    def _do_rollout(self, s, dt):
+        super()._do_rollout(s, dt)
+        speed = math.hypot(s.ve, s.vn) / KT
+        if s.on_ground:
+            self.out.spoilers = "out" if speed > 30 else "in"
+        since = s.t - self._phase_t
+        want = 1.0 if s.on_ground and since > 1.0 and speed > self.REVERSE_UNTIL else 0.0
+        self.out.reverse += clamp(want - self.out.reverse, -0.5 * dt, 0.6 * dt)
+        if self.short and s.on_ground and since > 0.7 and not self.result and speed > 2.0:
+            # The pedals of the 737 do little until they are far down: 46% slows it by 0.35 m/s^2, 100% by over 1.3.
+            self._stamp = min(1.0, max(getattr(self, "_stamp", 0.3), self.out.brake) + 0.7 * dt)
+            self.out.brake = self._stamp
+        if self.result:
+            self.out.reverse, self.out.spoilers = 0.0, "in"

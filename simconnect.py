@@ -16,6 +16,7 @@ FLOAT64, STRING256 = 4, 9
 PERIOD_SIM_FRAME, PERIOD_SECOND = 3, 4
 RECV_EXCEPTION, RECV_OPEN, RECV_QUIT, RECV_SIMOBJECT_DATA = 1, 2, 3, 8
 RECV_BYTYPE, RECV_FACILITY_DATA, RECV_FACILITY_DATA_END = 9, 28, 29
+RECV_SWITCHES, RECV_SWITCH = 34, 35  # the cockpit's own "input events"
 AIRCRAFT, GROUND_VEHICLE = 2, 5        # kinds of object, for look_around()
 PRIORITY_HIGHEST, FLAG_GROUPID_IS_PRIORITY = 1, 0x10
 
@@ -65,6 +66,8 @@ class SimConnect:
         self._looks = {}     # request id -> what look_around() has found so far
         self._look = None    # its definition and request ids
         self.around = {}     # kind -> [(lat, lon, speed kt, wing span ft)], complete answers only
+        self._switches = {}  # name -> hash of the cockpit's own switches, see switches()
+        self._switch_reply = {}  # request id -> its value, or None when the list is complete
         self._sent = {}      # packet id -> description, to explain exceptions
         self._next = 1
         hr = self.dll.SimConnect_Open(byref(self.handle), name.encode(), None, 0, None, 0)
@@ -94,6 +97,9 @@ class SimConnect:
             "AddToFacilityDefinition": [p, u, s],
             "FlightSave": [p, s, s, s, u],
             "RequestFacilityData": [p, u, u, s, s],
+            "EnumerateInputEvents": [p, u],
+            "GetInputEvent": [p, u, ctypes.c_uint64],
+            "SetInputEvent": [p, ctypes.c_uint64, u, p],
         }.items():
             fn = getattr(self.dll, "SimConnect_" + name)
             fn.argtypes, fn.restype = args, ctypes.c_long
@@ -148,28 +154,65 @@ class SimConnect:
         self._call(f"event {name}", "TransmitClientEvent", USER, eid, int(value) & 0xFFFFFFFF,
                    PRIORITY_HIGHEST, FLAG_GROUPID_IS_PRIORITY)
 
+    def switches(self, timeout=4.0):
+        """The names of this aircraft's own cockpit switches and covers. They reach what no event does,
+        such as the avionics switches of the C208B."""
+        if not self._switches:
+            rid = self._new_id()
+            self._call("switches", "EnumerateInputEvents", rid)
+            self._wait_for_switch(rid, timeout)
+        return set(self._switches)
+
+    def _wait_for_switch(self, rid, timeout):
+        end = time.monotonic() + timeout
+        while rid not in self._switch_reply and time.monotonic() < end:
+            self.poll()
+            time.sleep(0.01)
+        return self._switch_reply.pop(rid, None)
+
+    def switch(self, name, timeout=2.0):
+        """Where a cockpit switch stands, or None if the aircraft has none of that name."""
+        if name not in self.switches():
+            return None
+        rid = self._new_id()
+        self._call(f"read {name}", "GetInputEvent", rid, self._switches[name])
+        return self._wait_for_switch(rid, timeout)
+
+    def set_switch(self, name, value):
+        if name in self.switches():
+            self._call(f"set {name}", "SetInputEvent", self._switches[name], 8, byref(c_double(value)))
+
     def airport(self, icao, timeout=8.0):
         """The game's own airport data: {"lat", "lon", "alt", "runways": [...]}, or None. Metres, degrees true.
-        A runway's lat/lon is its middle; "ends" gives number, letter and closed-off start for each end."""
+        A runway's lat/lon is its middle; "ends" gives number and letter, "starts" the closed-off start and
+        "papi" (m from the start, degrees) or () for each end."""
+        lights = [f"{end}_{side}_VASI" for end in ("PRIMARY", "SECONDARY") for side in ("LEFT", "RIGHT")]
         records = self._facility_records(icao, timeout, (
                       "OPEN AIRPORT", "LATITUDE", "LONGITUDE", "ALTITUDE", "OPEN RUNWAY",
                       "LATITUDE", "LONGITUDE", "ALTITUDE", "HEADING", "LENGTH", "WIDTH",
                       "PRIMARY_NUMBER", "PRIMARY_DESIGNATOR", "SECONDARY_NUMBER", "SECONDARY_DESIGNATOR",
                       "OPEN PRIMARY_THRESHOLD", "LENGTH", "CLOSE PRIMARY_THRESHOLD",
                       "OPEN SECONDARY_THRESHOLD", "LENGTH", "CLOSE SECONDARY_THRESHOLD",
+                      *(f for name in lights for f in (f"OPEN {name}", "TYPE", "BIAS_Z", "ANGLE", f"CLOSE {name}")),
                       "CLOSE RUNWAY", "CLOSE AIRPORT"))
         found, runways = None, {}
         for record in records or ():
             unique, parent, _, body = record
             if found is None:
                 found = dict(zip(("lat", "lon", "alt"), struct.unpack_from("<3d", body)), runways=[])
+            elif parent in runways and len(body) >= 12:     # lights beside it: left and right of the first end, then of the other
+                kind, ahead, angle = struct.unpack_from("<i2f", body)
+                runways[parent]["lights"].append((runways[parent]["length"] / 2 - ahead, angle) if kind else ())
             elif parent in runways:         # a threshold of a runway we have: first primary, then secondary
                 runways[parent]["starts"].append(struct.unpack_from("<f", body)[0])
             else:
                 v = struct.unpack_from("<3d3f4i", body)
-                r = dict(zip(("lat", "lon", "alt", "heading", "length", "width"), v), ends=(v[6:8], v[8:10]), starts=[])
+                r = dict(zip(("lat", "lon", "alt", "heading", "length", "width"), v), ends=(v[6:8], v[8:10]), starts=[], lights=[])
                 runways[unique] = r
                 found["runways"].append(r)
+        for r in runways.values():
+            left_right = r.pop("lights") + [()] * 4
+            r["papi"] = [left_right[0] or left_right[1], left_right[2] or left_right[3]]
         return found
 
     def _facility_records(self, icao, timeout, fields):
@@ -186,23 +229,25 @@ class SimConnect:
         return self._facility.pop(request)[:-1]
 
     def taxiways(self, icao, timeout=8.0):
-        """The game's map of an airport's ground: {"lat", "lon", "points", "paths", "parking"}, or None.
-        Points are (x, y), metres east and north of lat/lon; paths (kind, point, point or parking);
-        parking (x, y, kind, radius, heading, name, number)."""
+        """The game's map of an airport's ground: {"lat", "lon", "points", "holds", "paths", "parking"}, or None.
+        Points are (x, y), metres east and north of lat/lon; holds are the numbers of those where one waits
+        before a runway; paths (kind, point, point or parking);
+        parking (x, y, kind, radius, heading, name, number, suffix)."""
         records = self._facility_records(icao, timeout, (
             "OPEN AIRPORT", "LATITUDE", "LONGITUDE",
-            "OPEN TAXI_PARKING", "TYPE", "NAME", "NUMBER", "HEADING", "RADIUS", "BIAS_X", "BIAS_Z", "CLOSE TAXI_PARKING",
-            "OPEN TAXI_POINT", "BIAS_X", "BIAS_Z", "CLOSE TAXI_POINT",
+            "OPEN TAXI_PARKING", "TYPE", "NAME", "SUFFIX", "NUMBER", "HEADING", "RADIUS", "BIAS_X", "BIAS_Z", "CLOSE TAXI_PARKING",
+            "OPEN TAXI_POINT", "TYPE", "BIAS_X", "BIAS_Z", "CLOSE TAXI_POINT",
             "OPEN TAXI_PATH", "TYPE", "START", "END", "CLOSE TAXI_PATH", "CLOSE AIRPORT"))
         if not records:
             return None
         body = {kind: [r[3] for r in records if r[2] == kind] for kind in (0, 14, 15, 16)}
         lat, lon = struct.unpack_from("<2d", body[0][0])
-        parking = [struct.unpack_from("<2iI4f", b) for b in body[15]]
-        return dict(lat=lat, lon=lon, points=[struct.unpack_from("<2f", b) for b in body[14]],
+        parking = [struct.unpack_from("<3iI4f", b) for b in body[15]]
+        return dict(lat=lat, lon=lon, points=[struct.unpack_from("<2f", b, 4) for b in body[14]],
+                    holds=[i for i, b in enumerate(body[14]) if struct.unpack_from("<i", b)[0] in (2, 4, 5, 6)],
                     paths=[struct.unpack_from("<3i", b) for b in body[16]],
-                    parking=[(x, y, kind, radius, heading, name, number)
-                             for kind, name, number, heading, radius, x, y in parking])
+                    parking=[(x, y, kind, radius, heading, name, number, suffix)
+                             for kind, name, suffix, number, heading, radius, x, y in parking])
 
     def saved_state(self, timeout=6.0):
         """The game's own description of this moment, as text: it saves the flight to a temporary file,
@@ -228,14 +273,15 @@ class SimConnect:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def tower(self, icao, timeout=8.0):
-        """The frequency of an airport's tower, MHz, or None."""
+    def stations(self, icao, kind, timeout=8.0):
+        """The frequencies of an airport's radio, MHz. kind: 5 ground, 6 tower."""
         records = self._facility_records(icao, timeout, (
             "OPEN AIRPORT", "OPEN FREQUENCY", "TYPE", "FREQUENCY", "CLOSE FREQUENCY", "CLOSE AIRPORT"))
-        for kind, hertz in (struct.unpack_from("<2i", r[3]) for r in records or () if len(r[3]) >= 8):
-            if kind == 6:
-                return hertz / 1e6
-        return None
+        found = (struct.unpack_from("<2i", r[3]) for r in records or () if len(r[3]) >= 8)
+        return [hertz / 1e6 for k, hertz in found if k == kind]
+
+    def tower(self, icao):
+        return next(iter(self.stations(icao, 6)), None)
 
     def look_around(self, radius=3000):
         """Ask for the aircraft and vehicles near us; the answer appears in self.around while polling."""
@@ -244,6 +290,7 @@ class SimConnect:
             for var, units in (("PLANE LATITUDE", "degrees"), ("PLANE LONGITUDE", "degrees"),
                                ("GROUND VELOCITY", "knots"), ("WING SPAN", "feet")):
                 self._call(var, "AddToDataDefinition", did, var.encode(), units.encode(), FLOAT64, 0.0, 0xFFFFFFFF)
+            self._call("TITLE", "AddToDataDefinition", did, b"TITLE", None, STRING256, 0.0, 0xFFFFFFFF)
             self._look = did, {self._new_id(): kind for kind in (AIRCRAFT, GROUND_VEHICLE)}
         did, requests = self._look
         for request, kind in requests.items():
@@ -272,9 +319,20 @@ class SimConnect:
                 request, _, _, _, entry, total = struct.unpack_from("<6I", raw, 12)
                 if request in self._looks:
                     if total and len(raw) >= 72:
-                        self._looks[request].append(struct.unpack_from("<4d", raw, 40))
+                        self._looks[request].append((*struct.unpack_from("<4d", raw, 40),
+                                                     raw[72:].split(b"\0")[0].decode("utf-8", "replace")))
                     if entry >= total:
                         self.around[self._look[1][request]] = self._looks[request]
+            elif kind == RECV_SWITCHES:
+                request, count, entry, total = struct.unpack_from("<4I", raw, 12)
+                for pos in range(28, 28 + 76 * count, 76):      # name[64], hash, type
+                    name = raw[pos:pos + 64].split(b"\0")[0].decode("utf-8", "replace")
+                    self._switches[name] = struct.unpack_from("<Q", raw, pos + 64)[0]
+                if entry + 1 >= total:
+                    self._switch_reply[request] = None
+            elif kind == RECV_SWITCH:
+                request, numeric = struct.unpack_from("<2I", raw, 12)
+                self._switch_reply[request] = struct.unpack_from("<d", raw, 20)[0] if numeric == 0 else None
             elif kind == RECV_FACILITY_DATA:
                 request, unique, parent, what = struct.unpack_from("<4I", raw, 12)
                 self._facility.setdefault(request, []).append((unique, parent, what, raw[40:]))

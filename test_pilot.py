@@ -12,6 +12,7 @@ from flight_model import Plane
 from pilot import Aircraft, KT, Mission, Pilot
 
 LIGHT = dict(vs0=48, vs1=55, mass=1100, area=16.2, power=120e3, thrust=2600, notches=3)
+GAME_172 = dict(vs0=40, vs1=48, mass=1000, area=16.2, power=134e3, thrust=2400, notches=3)      # stall speeds as the game gives them
 CARAVAN = dict(vs0=50, vs1=68, mass=3050, area=26.0, power=500e3, thrust=9500, notches=2, lag=1.8)
 
 # Fitted from the second real flight (C208B Skydive, MSFS 1.9.37), where it explains 99.6% of the pitch
@@ -47,6 +48,14 @@ CASES = {
     "game caravan airborne": (GAME_CARAVAN, dict(airborne=(2500, 120)), dict(waypoints=[(13.95, 100.70)])),
     "waypoints then land": (LIGHT, {}, dict(waypoints=[(13.95, 100.70), (14.00, 100.62)], cruise_alt=2500)),
     "airborne start": (LIGHT, dict(airborne=(2500, 95)), dict(waypoints=[(13.95, 100.70)])),
+    "cessna 172": (GAME_172, dict(wind=wind(100, 9), gust=0.7), {}),
+    "cessna 172 waypoints": (GAME_172, dict(wind=wind(20, 8)), dict(waypoints=[(13.95, 100.70), (14.00, 100.62)], cruise_alt=3000)),
+    "near": (GAME_172, {}, dict(near=True)),
+    "near, crosswind gusty": (GAME_172, dict(wind=wind(100, 9), gust=0.7), dict(near=True)),
+    "near, tailwind on the base side": (GAME_172, dict(wind=wind(340, 12)), dict(near=True, pattern_height=1200.0)),
+    "near, headwind 15": (GAME_172, dict(wind=wind(70, 15)), dict(near=True)),
+    "near, caravan": (GAME_CARAVAN, dict(wind=wind(30, 12), gust=0.8), dict(near=True)),
+    "near, light aircraft right": (LIGHT, dict(wind=wind(160, 10)), dict(near=True, right_pattern=True)),
     "slow frame rate": (LIGHT, dict(wind=wind(110, 8)), {}),
 }
 
@@ -61,7 +70,7 @@ def fly(name, verbose=False):
     airborne = "airborne" in extra
     limit, worst_alt, step = (400 if airborne else 1500), 0.0, 0
     fastest = low = high = 0.0
-    pattern = plane.field + 1000
+    pattern = plane.field + mission.get("pattern_height", 1000)
     controls = pilot.update(plane.state())
     while plane.t < limit and not pilot.result:
         plane.step(controls, 1 / 120)
@@ -86,7 +95,9 @@ def fly(name, verbose=False):
     vs, x, y = pilot.touchdown
     _, stop_y = pilot._to_xy(plane.lat, plane.lon)
     ok = (vs > -400 and abs(y) < 8 and abs(stop_y) < 10 and 0 < x < 900
-          and plane.max_bank < 32 and plane.min_ratio > 1.05 and fastest < 1.2 and low > -150 and high < 150)
+          and plane.max_bank < 32 and plane.min_ratio > 1.05 and fastest < 1.2 and high < 150
+          # The small circuit comes down to 600 ft for the last turn, and saves a quarter of the time.
+          and (plane.field + 450 < pattern + low < plane.field + 700 and plane.t < 540 if mission.get("near") else low > -150))
     return name, ok, (f"touchdown {vs:4.0f} ft/min, {x:3.0f} m along, {y:+.1f} m off centre, "
                       f"bank max {plane.max_bank:.0f}, slowest {plane.min_ratio:.2f} x stall, "
                       f"fastest {fastest:.2f} x circuit speed, height {low:+.0f}/{high:+.0f} ft, "

@@ -28,9 +28,13 @@ class KeyInput(ctypes.Structure):
     _fields_ = [("vk", w.WORD), ("scan", w.WORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", ULONG_PTR)]
 
 
+class MouseInput(ctypes.Structure):
+    _fields_ = [("dx", w.LONG), ("dy", w.LONG), ("data", w.DWORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", ULONG_PTR)]
+
+
 class Input(ctypes.Structure):
     class Either(ctypes.Union):
-        _fields_ = [("ki", KeyInput), ("size", ctypes.c_byte * 32)]
+        _fields_ = [("ki", KeyInput), ("mi", MouseInput), ("size", ctypes.c_byte * 32)]
     _fields_ = [("type", w.DWORD), ("u", Either)]
 
 
@@ -144,14 +148,72 @@ def _type(vk):
         time.sleep(0.1)
 
 
-class RadioKey:
-    """Press the radio window's key in the game, and only there. If another window is in front, show the game for under a
+def _chord(*vks):
+    """Hold the keys one after the other, then let them go in the opposite order."""
+    for flags, order in ((0, vks), (2, vks[::-1])):
+        for vk in order:
+            key = Input(type=1)
+            key.u.ki = KeyInput(vk=vk, scan=user.MapVirtualKeyW(vk, 0), flags=flags)
+            user.SendInput(1, ctypes.byref(key), ctypes.sizeof(Input))
+            time.sleep(0.1)
+
+
+def in_or_out():
+    """Shift+C in the game, and only there: from walking around outside into the cockpit, or back. True if it was pressed."""
+    before = user.GetForegroundWindow()
+    if not bring_game_forward():
+        return False
+    time.sleep(0.5)
+    done = game_in_front()
+    if done:
+        _chord(0x10, 0x43)
+    if before and before != game_window() and game_in_front():
+        time.sleep(0.1)
+        to_front(before)
+    return done
+
+
+def _mouse(flags, dx=0, dy=0):
+    event = Input(type=0)
+    event.u.mi = MouseInput(dx=dx, dy=dy, flags=flags)
+    user.SendInput(1, ctypes.byref(event), ctypes.sizeof(Input))
+
+
+def click_game(x, y):
+    """Click one point of the game's window, and only there; then put the pointer and the front window back. True if it clicked."""
+    hwnd, before, home = game_window(), user.GetForegroundWindow(), w.POINT()
+    user.GetCursorPos(ctypes.byref(home))
+    if not hwnd or not bring_game_forward():
+        return False
+    time.sleep(0.5)             # s for the game to notice that it is in front
+    spot = w.POINT(int(x), int(y))
+    user.ClientToScreen(hwnd, ctypes.byref(spot))
+    user.SetCursorPos(spot.x, spot.y)
+    for step in (1, -1):        # the game lights a button up only when the pointer really moves
+        _mouse(0x0001, step, 0)
+        time.sleep(0.15)
+    done = game_in_front()      # look again right before clicking
+    if done:
+        for flags in (0x0002, 0x0004):      # left button down, up
+            _mouse(flags)
+            time.sleep(0.12)
+    user.SetCursorPos(home.x, home.y)
+    if before and before != hwnd and game_in_front():
+        time.sleep(0.1)
+        to_front(before)
+    return done
+
+
+class GameKey:
+    """Press one key in the game, and only there. If another window is in front, show the game for under a
     second and then go back. Works in the background, so the flying never waits for it."""
 
     SETTLE = 0.5        # s for the game to notice that it has the keyboard
 
-    def __init__(self, log=print):
-        self.log = log
+    WITHOUT = "so the key was not pressed"
+
+    def __init__(self, vk, log=print):
+        self.vk, self.log = vk, log
         self.pressed = 0        # presses that reached the game's window
         self._thread = None
 
@@ -176,12 +238,20 @@ class RadioKey:
                 time.sleep(0.05)
             before = user.GetForegroundWindow()
             if not bring_game_forward():
-                self.log("  bot: Windows kept the game in the background, so its radio window stays closed; click the game window")
+                self.log(f"  bot: Windows kept the game in the background, {self.WITHOUT}; click the game window")
                 return
             time.sleep(self.SETTLE)
         if game_in_front():         # look again right before typing
-            _type(VK_RADIO)
+            _type(self.vk)
             self.pressed += 1
         if before and before != game_window() and game_in_front():
             time.sleep(0.1)
             to_front(before)
+
+
+class RadioKey(GameKey):
+    """The key of the game's radio window."""
+    WITHOUT = "so its radio window stays closed"
+
+    def __init__(self, log=print):
+        super().__init__(VK_RADIO, log)

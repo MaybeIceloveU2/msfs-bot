@@ -189,6 +189,12 @@ for text, where in (("Hold + to skip to descent", "descent"), ("HOId@+Cltoskipt0
     read(s, ["Fly to MAIKO", text], 2)
     assert s.skip == where, (text, s.skip)
 
+for phase, landed, where in (("Taxi", True, "shutdown"), ("Taxi", False, "takeoff"), ("Preflight", False, "taxi"), ("Approach", False, None)):
+    s = Steps(lambda: True, quiet)
+    s.landed = landed
+    read(s, ["Stop at parking stand", "Hold ALT"], 3, phase=phase)                      # white on blue: the rest was not read
+    assert s.skip == where, (phase, landed, s.skip)
+
 # Skip in the air: only once the climb is over, well above the ground and at speed; and then the game moves us.
 state = lambda **k: types.SimpleNamespace(**{**dict(t=500.0, lat=19.0, lon=105.6, agl=20000.0, ias=160.0, bank=0.0, on_ground=False), **k})
 pilot = lambda phase="CIRCUIT": types.SimpleNamespace(phase=phase, ac=types.SimpleNamespace(approach=80.0))
@@ -247,7 +253,7 @@ class Menu:
             return top + [line(code + " o", 32, 688), line("o VVGI", 442, 694), line("Runway 36 @", 33, 722), line("Accept Mission", 1572, 1026),
                           line(f"Min transfer cost: {cost:,} Cr." if cost else "1 aircraft available", 1616, 829)]
         if self.page == "move":
-            return top + [line("Transfer Closest Aircraft", 247, 324), line(self.moves, 247, 591), line("7,170 cr.", 621, 830), line("Purchase aircraft", 1229, 325)]
+            return top + [line("Z Transfer Closest Aircraft", 215, 324), line("..•g--— " + self.moves, 6, 591), line("7,170 cr.", 621, 830), line("Purchase aircraft", 1229, 325)]
         return top + [line("Cirrus", 1572, 236), line("Vision Jet G2", 1572, 264), line("Fly", 1573, 1025)]
 
     def click(self, x, y):

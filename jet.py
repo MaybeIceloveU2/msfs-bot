@@ -321,3 +321,26 @@ class SmallJetPilot(JetPilot):
 
     def _too_high(self, s):
         return False            # there is no speedbrake
+
+    IDLE_LOSES = 130.0          # ft per km; at 124 kt with the engine at idle it lost some 170, and came to Haikou 4000 ft too high
+    DIVE = 155.0                # kt, with the gear down: well below the 210 kt it is made for
+    _diving = False
+
+    def _circuit_speed(self, s, on_base):
+        """Too high for idle alone: the gear comes out early as a brake, and we go down faster and steeper."""
+        speed = super()._circuit_speed(s, on_base)
+        spare = s.alt - self.pattern_alt
+        if on_base or self.go_arounds or not (self._descended or self._stepping) or len(self._legs) < 2 or spare < 300.0:
+            diving = False
+        else:
+            path = [self._to_xy(s.lat, s.lon), *(b for _, b, _ in self._legs[:-1])]
+            left = sum(math.dist(a, b) for a, b in zip(path, path[1:])) / 1000.0
+            diving = self._diving or spare > 1000.0 and spare / max(left, 1.0) > self.IDLE_LOSES
+        if diving and not self._diving:
+            self.log("  too high for the way that is left: gear down as a brake")
+        self._diving = diving
+        self.DOWN = 1800.0 if diving else type(self).DOWN
+        if not diving:
+            return speed
+        self.out.gear_down = self.out.gear_down or s.ias < 200.0
+        return max(speed, self.DIVE)

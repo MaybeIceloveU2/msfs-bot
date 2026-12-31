@@ -34,6 +34,7 @@ class JetPlane(Plane):
     """Two engines that need seconds to answer, much inertia, a tail that can strike."""
     GAME, AREA, THRUST, BACK, KICK = Jet(**GAME_737), 127.3, 250e3, 60e3, 2.2
     NO_LIFT, FLAP_DRAG = NO_LIFT, FLAP_DRAG
+    DRAG = 0.022
     REF, QUICK, STEER, SLOW = 210.0, 1.0, (1.8, 10.0), 0.5      # kt; how much quicker than a 737; deg/s per m/s and at most; s
 
     def __init__(self, mass=55432.0, notches=8, response=1.0, **more):
@@ -71,7 +72,7 @@ class JetPlane(Plane):
         if cl > clmax:
             cl = max(0.4, clmax - 0.15 * (cl - clmax))
         cl *= 1.0 - 0.7 * self.lifted
-        cd = 0.022 + 0.045 * cl ** 2 + part(self.FLAP_DRAG) + 0.018 * self.gear + 0.08 * self.lifted
+        cd = self.DRAG + 0.045 * cl ** 2 + part(self.FLAP_DRAG) + 0.018 * self.gear + 0.08 * self.lifted
         if not self.ground and self.h < 25:
             cd -= 0.010 * cl ** 2
         lift, drag = q * cl, q * cd
@@ -468,6 +469,32 @@ def from_high(height=37000.0):
             f"{base or 0:.0f} ft before the last turn, passed the points at {', '.join(f'{n:.0f}' for n in near)} m", log)
 
 
+def small_from_high():
+    """Haikou on 2026-12-31: Career's "skip to the descent" put us at 14,400 ft, 59 km before the last turn, pointing sideways."""
+    there = atc.Runway(33.93555, -118.42209, 82.961, 300.0, 3600.0, 60.0)
+    points = [(33.855, -119.13), (33.872, -118.97), (33.893, -118.79), (33.910, -118.64)]
+    plane, log = SmallJetPlane(lat=33.835, lon=-119.22, hdg=0.0, airborne=(14400.0, 170.0)), []
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=1500.0, cruise_alt=14400.0, destination=there, land=True, ifr=True,
+                          waypoints=points), log=log.append)
+    plane.DRAG = 0.0145     # what the game showed there: at idle 800 ft/min at 124 kt, 1750 at 150 kt with the gear down
+    pilot.take_over(0.5)
+    controls, step, final, fastest = pilot.update(plane.state()), 0, None, 0.0
+    while plane.t < 3000 and not pilot.result and not (plane.ground and pilot.phase in ("CIRCUIT", "FINAL")):
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2 == 0:
+            s = plane.state()
+            controls = pilot.update(s)
+            if pilot.phase == "FINAL":
+                final = final or s.alt
+                if s.agl < 1000.0:
+                    fastest = max(fastest, s.ias)
+    vs, x, y = getattr(pilot, "touchdown", (-9999.0, -9999.0, 0.0))
+    ok = pilot.result == "landed and stopped" and vs > -350 and 50 < x < 950 and abs(y) < 8 and not pilot.go_arounds and fastest < 115
+    return ("small jet, from high", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {pilot.go_arounds} go-arounds, final begun at {final or 0:.0f} ft, "
+            f"at most {fastest:.0f} kt below 1000 ft, after {plane.t:.0f} s", log)
+
+
 def by_the_route():
     """San Francisco to Los Angeles as the game planned it, from just before the descent: the altitudes of the arrival."""
     way = [(35.28886, -119.82424, 0, 0), (34.91510, -119.47618, 26000, 29000), (34.74990, -119.32840, 23000, 27000), (34.65174, -119.24260, 20000, 24000),
@@ -522,7 +549,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
-            whole += [] if names else [pool.submit(from_high), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(waiting), pool.submit(by_the_route)]
             whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, n) for n in (False, True)]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:

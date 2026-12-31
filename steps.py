@@ -79,6 +79,7 @@ class Steps:
         self.pressed = -99.0    # when we last pressed Enter for one
         self._down = self._land = 0             # readings in a row that send us down, that have us land
         self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
+        self.landed = False     # "Taxi" comes twice in a mission
         self._off = 0           # readings in a row with the last step, to shut everything down
         self._open = False      # a step for Enter, or one that has us wait, is still open
         self._open_since = None
@@ -130,6 +131,8 @@ class Steps:
         self._off = self._off + 1 if any(SHUTDOWN.search(text) for text in still) else 0
         offer = SKIP.search(re.sub(r"[^a-z|]", "", "|".join([phase] + [text for text, _ in rows]).lower().replace("0", "o")))
         offer = offer and offer[1]
+        if not offer and any(re.match(r"\W*hold\s*alt\b", text, re.I) for text, _ in rows):     # white on blue; often no more than that is read
+            offer = {"preflight": "taxi", "taxi": "shutdown" if self.landed else "takeoff", "climb": "descent", "cruise": "descent"}.get(phase.strip().lower())
         self._skip = (offer, self._skip[1] + 1 if offer == self._skip[0] else 1)
         waits = any(for_enter(text) or re.match(r"\W*wait\b", text, re.I) for text in still)
         if waits and not self._open:

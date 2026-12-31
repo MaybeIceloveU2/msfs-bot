@@ -249,10 +249,11 @@ def to_the_runway(sim, reader, click, key, skip, log=print, patience=300.0):
     raise Trouble("the game does not get us to the runway")
 
 
-def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=25.0, patience=150.0):
+def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=60.0, patience=150.0):
     """Clear of the runway: skip to the stand and shut the aircraft down, as the last Mission Steps want it. False if the
     game does not offer that, and we have to drive there. steps: those of the flight; end: holds CTRL + SHIFT + E."""
     began, seen, acted, tries, moved, ended = time.monotonic(), 0, -99.0, 0, False, False
+    steps.landed = True
     while time.monotonic() - began < (patience if moved else offered):
         sim.poll()
         time.sleep(0.1)
@@ -368,8 +369,14 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
         if not why:
             log(f"next mission: {title}, {pay:,} credits")
             page.press("accept mission", 0.9, wait=12.0)
-            if page.spot("transfer closest aircraft"):
-                ours = [l for l in page.between(0.1, 0.37, 0.5, 0.85) if re.search(aircraft, l["text"], re.I)]
+            for _ in range(8):      # the next page may take a while
+                moving = page.spot(".{0,3}transfer closest aircraft.{0,3}")
+                if moving or page.spot("fly", 0.8):
+                    break
+                page.sleep(3.0)
+                page.look()
+            if moving:
+                ours = [l for l in page.between(0.0, 0.37, 0.5, 0.85) if re.search(aircraft, l["text"], re.I)]
                 price = next((l for l in page.between(0.1, 0.37, 0.7, 0.85) if credits(l["text"])), None)
                 if not ours or not price or credits(price["text"]) > pay * DEAR:
                     raise Trouble("the game offers to move another aircraft, or at another price")
@@ -377,6 +384,11 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
                 page.click((price["x"] + price["r"]) / 2, price["y"] + price["h"] / 2)
                 page.sleep(10.0)
                 page.look()
+                for _ in range(8):
+                    if page.spot("fly", 0.8):
+                        break
+                    page.sleep(3.0)
+                    page.look()
             if not page.spot("fly", 0.8) or not any(re.search(aircraft, l["text"], re.I) for l in page.between(0.75, 1.0, 0.0, 0.4)):
                 raise Trouble("the accepted mission does not show our aircraft")
             return True

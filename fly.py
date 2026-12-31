@@ -869,6 +869,8 @@ def one_flight(args, career_round):
             print("ready; run again without --dry-run to fly")
             return 0
         cockpit = Cockpit(sim, info, locked=not args.no_lock, autopilot=not args.no_autopilot)
+        if args.career and cockpit.autopilot:       # "Reach 1500m" was never ticked at 4,940 ft: the altimeter showed 4,800
+            cockpit.autopilot.BY_ALTIMETER = 3500.0
         if not args.no_atc:
             reader = Reader(every=0.6)
         radio = Radio(sim, reader, RadioKey())
@@ -1317,7 +1319,7 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
         extras = ["elevator", "aileron", "trim_position", "throttle"]
         controls = ["elevator", "aileron", "rudder", "throttle", "brake", "flaps", "trim"]
         out.writerow(["t", "phase"] + columns + controls + ["elevator_read", "aileron_read", "trim_read", "throttle_read", "elevator_grip", "aileron_grip", "autopilot"])
-        last, shown, looked, onward, detours = state, 0.0, 0.0, None, 0
+        last, shown, looked, onward, detours, ends = state, 0.0, 0.0, None, 0, 0
         driver = None if only_park or out_first else pilot      # first the pilot, then the drive to parking
         if out_first:
             driver = taxi_out(sim, cockpit, pilot, radio, lock, talk, state)
@@ -1401,6 +1403,12 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 if driver is pilot:
                     career_round.watch(state, pilot, radio.steps, skip, time.monotonic())
                 mind_the_steps(radio, career_round, flying=not state.on_ground)
+                if driver is not pilot and not out_first and radio.steps and radio.reader and ends < 3 and (radio.steps.shutdown or radio.steps.skip == "shutdown"):
+                    ends += 1           # it may be offered only on the way to the stand: every metre less to drive is one less to crash on
+                    if career.to_the_end(sim, radio.reader, radio.steps, skip, ShutdownKey(), cockpit.hold_still):
+                        return 0
+                    cockpit.release_brake()
+                    last = state = cockpit.sample() or state
             if lock and lock.wants_out:
                 raise Handover("Ctrl+Alt+Q")
             if not driver.on_autopilot:

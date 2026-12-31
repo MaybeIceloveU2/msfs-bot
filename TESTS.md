@@ -9,7 +9,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | Suite | What it checks | Cases printed | Result |
 |---|---|---|---|
 | `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls | 28 | PASS |
-| `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach | 32 | PASS (1) |
+| `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high | 33 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
 | `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, military stands | 10 | PASS |
 | `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short | 10 | PASS |
@@ -40,12 +40,14 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | VVVH - ZGBH | Career | -80 ft/min | PARTIAL | **Mission completed**, grade B, 134,940 Cr. Hangar, ground skips and shutdown by hand; bot restarted twice in the air |
 | 12-31 | Vision Jet | VVPO - VVGL | Career | none | FAIL | Bot pressed Restart in the air: "You landed in the wrong place" |
 | 12-31 | Vision Jet | ZGBH - ZLUU | Career | -93 ft/min, 0.1 m off | FAIL | Landed well, then "You crashed your aircraft" while taxiing to the stand |
+| 12-31 | Vision Jet | ZGGG - ZJHK | Career | -79 ft/min, 0.4 m off | PARTIAL | **Mission completed**, +86,084 Cr. One go-around (came in too high; fixed). Bot restarted by hand on the ground |
+| 12-31 | Vision Jet | ZSUU - ZGZH | Career | -97 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +75,252 Cr in 31 min. Bot restarted once in the air (altitude step not ticked; fixed) |
 
 ## 3. Career features
 
 | Feature | Simulated | In the game | Notes |
 |---|---|---|---|
-| Choose the next VIP mission, move the aircraft there | PASS | PASS | Seen once |
+| Choose the next VIP mission, move the aircraft there | PASS | PASS | |
 | Maintenance check and refuelling | PASS | PASS | |
 | Skip Preflight and Taxi | PASS | PASS | Failed once when the panel title was unreadable; fixed |
 | Backtrack on the runway and U-turn | PASS | PASS | VVPO runway 18 |
@@ -53,8 +55,10 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | Steady speed on final | PASS | PASS | ZLUU: 80 to 82 kt from about 1,700 ft down |
 | "Cancel IFR" step after the skip | - | FAIL | The game keeps the radio on the departure airport, so Enter does nothing. The bot flies on |
 | Taxi to a military stand | PASS | FAIL | Followed the line within 0.5 m, but hit something not on the map. Cause not proven |
-| Skip to shutdown, then Ctrl+Shift+E | PASS | NOT TRIED | By the bot itself; done by hand once |
+| Skip to shutdown, then Ctrl+Shift+E | PASS | PASS | Twice, by the bot itself |
+| Brake with the gear when too high after the skip | PASS | NOT TRIED | |
+| "Reach ... m" ticked by the altimeter, not the true altitude | - | PASS | |
 | Skip first, then Restart, when a step is stuck before take-off | PASS | NOT TRIED | |
 | Press buttons when the game has left full screen | - | PASS | ALT+Enter had been sent by accident (Enter during a skip); now one key at a time |
 | Go on by itself after "Mission Failed" | PARTIAL | NOT TRIED | Only the reading of the page is tested |
-| Fly missions until a credit goal (`--until`) | PARTIAL | PARTIAL | Starts missions by itself; no complete mission in this mode yet |
+| Fly missions until a credit goal (`--until`) | PARTIAL | PASS | Goes from one mission to the next by itself |

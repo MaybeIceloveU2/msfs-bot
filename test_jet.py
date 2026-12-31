@@ -495,6 +495,56 @@ def small_from_high():
             f"at most {fastest:.0f} kt below 1000 ft, after {plane.t:.0f} s", log)
 
 
+class MountainPlane(SmallJetPlane):
+    """Changnyeong on 2026-12-31: foothills of 1100 ft east of the field, a mountain of 2480 ft as steep as a roof behind them."""
+    LAT, LON, COURSE = 35.42926, 128.6, 11.0
+
+    def ground_here(self):
+        n, e, a = (self.lat - self.LAT) * 111132, (self.lon - self.LON) * 111320 * math.cos(math.radians(self.LAT)), math.radians(self.COURSE)
+        x, y = n * math.cos(a) + e * math.sin(a), e * math.cos(a) - n * math.sin(a)
+        if y < 3000.0:
+            return 28.0
+        foot = 28.0 + 1100.0 * clamp((y - 3000.0) / 3000.0, 0.0, 1.0) * clamp((x + 4000.0) / 3000.0, 0.0, 1.0)
+        return max(foot, 2480.0 - 0.67 / FT * max(0.0, math.hypot(x - 7600.0, (y - 5300.0) / 3.0) - 200.0))
+
+    def step(self, c, dt):
+        before = self.ground_here()
+        super().step(c, dt)
+        if not self.ground:
+            self.h -= (self.ground_here() - before) * FT
+
+    def state(self):
+        s = super().state()
+        s.alt += self.ground_here() - self.field
+        return s
+
+
+def in_the_hills():
+    """The skip put us 2 km from the field at 1540 ft; the circuit led to the north, over the mountain."""
+    runway = atc.Runway(MountainPlane.LAT, MountainPlane.LON, 191.0, 28.0, 2383.0, 45.0)
+    a = math.radians(11.0)
+    at = lambda x, y: (runway.lat + (x * math.cos(a) - y * math.sin(a)) / 111132,
+                       runway.lon + (x * math.sin(a) + y * math.cos(a)) / 111320 / math.cos(math.radians(runway.lat)))
+    lat, lon = at(-3500.0, 1000.0)
+    plane, log = MountainPlane(lat=lat, lon=lon, hdg=84.0, airborne=(1540.0, 125.0)), []
+    plane.field = 28.0
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=1500.0, cruise_alt=1530.0, destination=runway, land=True), log=log.append)
+    pilot.take_over(0.5)
+    controls, step, lowest = pilot.update(plane.state()), 0, 9999.0
+    while plane.t < 3000 and not pilot.result and not (plane.ground and pilot.phase in ("CIRCUIT", "FINAL")):
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2 == 0:
+            s = plane.state()
+            controls = pilot.update(s)
+            if pilot.phase == "CIRCUIT":
+                lowest = min(lowest, s.agl)
+    vs, x, y = getattr(pilot, "touchdown", (-9999.0, -9999.0, 0.0))
+    ok = pilot.result == "landed and stopped" and vs > -350 and abs(y) < 8 and lowest > 300.0
+    return ("small jet, mountain on the circuit", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {pilot.go_arounds} go-arounds, "
+            f"never lower than {lowest:.0f} ft above the ground before the final, after {plane.t:.0f} s", log)
+
+
 def by_the_route():
     """San Francisco to Los Angeles as the game planned it, from just before the descent: the altitudes of the arrival."""
     way = [(35.28886, -119.82424, 0, 0), (34.91510, -119.47618, 26000, 29000), (34.74990, -119.32840, 23000, 27000), (34.65174, -119.24260, 20000, 24000),
@@ -549,7 +599,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
-            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(in_the_hills), pool.submit(waiting), pool.submit(by_the_route)]
             whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, n) for n in (False, True)]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:

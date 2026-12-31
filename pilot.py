@@ -138,6 +138,7 @@ class Pilot:
     SINK = 560.0                # ft/min to plan the descent with; the autopilot may use 700
     STEEP_IFR = 200.0           # ft per km to come down with when ATC leads
     STEP = 150.0                # the same, to be below the route's altitude limits in time
+    OVER_HILLS = 2000.0         # ft to stay above the highest ground seen around the airport, where no ATC gives the altitude
     SLOWING = 3000.0            # m to lose the cruising speed in before the last turn
     FLOAT, BRAKES_AFTER = 3.0, 1.0      # s from the aim point to the touchdown, and from there to working brakes
     SPARE = 1.15                # the runway must be this much longer than what we work out
@@ -179,6 +180,7 @@ class Pilot:
         self._tail = None           # tailwind on final, m/s, averaged over some seconds
         self._refused = 0           # approaches broken off because the runway is too short in this wind
         self._on_path = False       # on final: reached the glide path
+        self._hills, self._looked = [], -99.0       # [(place, ft)] of the high ground seen around the airport
         self._turned_down = set()   # runways ATC wanted that are too short
         self._holding = False       # circle over the airport, do not land
 
@@ -344,6 +346,9 @@ class Pilot:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: below " + ("the safe altitude of this route" if self.m.safe_alt else "the cruising altitude that was chosen"))
         if (self._descended or not self.m.destination) and self.m.firm_circuit and alt < self.alt0 + self.m.pattern_height - 50:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: below the circuit height that was chosen")
+        hills = max((g for _, g in self._hills), default=-9999.0) + self.OVER_HILLS
+        if self.phase == "CIRCUIT" and self.go_arounds and alt < hills:
+            return self.log(f"  ATC altitude {alt:.0f} ft not flown: too low over the hills here")
         if abs(alt - self.pattern_alt) < 50:
             return
         self._ordered = True
@@ -494,6 +499,23 @@ class Pilot:
             self.log("  over the airport first; landing when ATC allows it")
         self._rejoin(s)
         self.log(f"  on the way to the destination, {math.hypot(*self._to_xy(s.lat, s.lon)) / 1000:.0f} km")
+
+    def _above_the_hills(self, s):
+        """Stay well above the highest ground seen around here: where one hill was, the next may be higher (at Changnyeong
+        the hills began at 1100 ft, and the mountain behind them was too steep to climb over once it was below us)."""
+        if s.t < self._looked + 1.0 or s.agl <= 0.0 or self._ordered and not self.go_arounds:
+            return
+        self._looked, ground, here = s.t, s.alt - s.agl, self._to_xy(s.lat, s.lon)
+        if math.hypot(*here) > 40000.0:
+            return
+        self._hills = [(p, g) for p, g in self._hills if math.dist(p, here) < 10000.0]
+        if ground > self.alt0 + 300.0:
+            self._hills.append((here, ground))
+        need = max((g for _, g in self._hills), default=-9999.0) + self.OVER_HILLS
+        if need > self.pattern_alt + 50.0:
+            self.pattern_alt = need + 300.0         # not again for every few feet
+            self.log(f"[{s.t - self.t0:6.0f}s]   hills up to {need - self.OVER_HILLS:.0f} ft here: up to {self.pattern_alt:.0f} ft")
+            self._rejoin(s)
 
     def _measure_runway(self, s):
         """While we fly along over the runway, note the height of the ground; past it, go by what was seen."""
@@ -808,6 +830,7 @@ class Pilot:
             self._rejoin(s)
         self._measure_runway(s)
         self._come_down(s)
+        self._above_the_hills(s)
         self._fly_legs(s, dt, self._circuit_speed(s, len(self._legs) == 1 and not self._holding and not self._waits(s)))
         if not self._legs and self._waits(s):
             self._join_circuit(s)

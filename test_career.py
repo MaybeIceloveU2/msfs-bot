@@ -23,7 +23,8 @@ class Game:
     """The mission's page, the aircraft's pages, and the panel with the Mission Steps. A new picture every 0.6 s."""
     error = None
 
-    def __init__(self, clock, page="mission", engine="Good", have=416, needed=312, repairs=True, check="in 24 hr", deaf=(), frozen=False):
+    def __init__(self, clock, page="mission", engine="Good", have=416, needed=312, repairs=True, check="in 24 hr", deaf=(), frozen=False, red=False):
+        self.red = red      # white on red, the fuel cannot be read
         self.clock, self.page, self.engine, self.have, self.needed, self.repairs, self.check, self.deaf = clock, page, engine, have, needed, repairs, check, deaf
         self.frozen = frozen        # Skip does nothing either
         self.wish, self.paid, self.steps_done, self.skipped, self.began, self.keys, self.changed = have, [], 0, [], clock.now, [], clock.now
@@ -45,7 +46,7 @@ class Game:
             return rows + [line("• Good", 1341, 418 + 35 * n) for n in range(7)] + ([line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page in ("fuel", "filling", "fuel pay"):
             shown = self.have if self.page == "fuel" else self.wish
-            return [line("uel and Payload", 412, 187), line(f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line(f"2,{shown - 344:03d} kg", 1289, 638),
+            return [line("uel and Payload", 412, 187), line("" if self.red and self.page == "fuel" else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line(f"2,{shown - 344:03d} kg", 1289, 638),
                     line("/ 2,722 kg", 1300, 681), line("Manage Fuel" if self.page == "fuel" else "Refuel", 105, 935)] + ([line("Refuel?", 637, 391), line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page == "film":
             if self.clock.now - self.changed > 60:
@@ -128,6 +129,8 @@ g, page = game(have=560)
 assert career.look_after(page, quiet) and not g.paid                                    # full enough
 g, page = game(needed=700, have=800)
 assert career.look_after(page, quiet) and not g.paid                                    # no room left for the passengers' weight
+g, page = game(red=True)[:2]
+assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"] and 468 <= g.have <= 520, (g.page, g.paid, g.have)
 assert "only" in refuses(career.look_after, game(needed=850)[1], quiet)
 g, page = game(engine="Worn", have=560)
 assert career.look_after(page, quiet) and g.paid == ["care"]

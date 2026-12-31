@@ -98,9 +98,9 @@ class Screen:
         return [l for l in self.lines if left * w <= l["x"] < right * w and top * h <= l["y"] < bottom * h]
 
 
-def kilos(lines):
+def kilos(lines, unit="kg"):
     """The weights among these texts, from top to bottom: "/ 2,722 kg", also as "41 6 kg"."""
-    found = [re.fullmatch(r"\W*([\d ,.]*\d)\s*kg\W*", l["text"], re.I) for l in sorted(lines, key=lambda l: l["y"])]
+    found = [re.fullmatch(r"\W*([\d ,.]*\d)\s*" + unit + r"\W*", l["text"], re.I) for l in sorted(lines, key=lambda l: l["y"])]
     return [int(re.sub(r"\D", "", m[1])) for m in found if m]
 
 
@@ -155,15 +155,32 @@ def _fill_up(page, needed, log):
         raise Trouble("the fuel page is not there")
 
     def tank():
-        fuel, mass = kilos(page.between(0.15, 0.4, 0.5, 0.7)), kilos(page.between(0.6, 0.8, 0.5, 0.7))
-        return fuel + mass if len(fuel) == len(mass) == 2 else None
+        fuel, mass = (kilos(page.between(left, right, 0.5, 0.7), "(?:kg|k|g)?") for left, right in ((0.15, 0.4), (0.6, 0.8)))
+        return fuel + mass if len(fuel) == len(mass) == 2 and fuel[0] <= fuel[1] and mass[0] <= mass[1] else None
 
-    now = tank()
+    def patiently():
+        """The picture behind the figures moves, so what cannot be read now may be readable soon."""
+        for _ in range(8):
+            now = tank()
+            if now:
+                return now
+            page.sleep(1.0)
+            page.look()
+        return None
+
+    now, managing = patiently(), False
+    if not now:         # too little fuel is shown white on red; while managing it, it is dark on green
+        managing = page.press("manage fuel")
+        now = managing and patiently()
     if not now:
         raise Trouble("the fuel page cannot be read")
     have, full, mass, most = now
     want = min(full, 1.5 * needed or full, have + most * 0.85 - mass)
-    if have < want and page.press("manage fuel"):
+    if have >= want and managing:
+        page.key(VK_ESCAPE)     # nothing to add
+        page.sleep(2.0)
+        page.look()
+    if have < want and (managing or page.press("manage fuel")):
         for _ in range(30):
             page.key(VK_PAGE_UP)
             page.look()
@@ -227,7 +244,7 @@ def to_the_runway(sim, reader, click, key, skip, log=print, patience=300.0):
                 log(f"  bot: holding ALT+N to skip to the {steps.skip}")
         elif not re.search("flight", phase, re.I):
             plain += 1
-            if plain > 4:       # nothing to skip any more
+            if plain > (40 if re.search("taxi", phase, re.I) else 4):       # nothing to skip any more; "skip to takeoff" may be misread for a while
                 return True
     raise Trouble("the game does not get us to the runway")
 

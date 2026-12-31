@@ -182,6 +182,7 @@ class Pilot:
         self._refused = 0           # approaches broken off because the runway is too short in this wind
         self._on_path = False       # on final: reached the glide path
         self._hills, self._looked = [], -99.0       # [(place, ft)] of the high ground seen around the airport
+        self._before_hills = None       # the circuit's altitude before a hill made it higher
         self._turned_down = set()   # runways ATC wanted that are too short
         self._holding = False       # circle over the airport, do not land
 
@@ -530,14 +531,53 @@ class Pilot:
         self._looked, ground, here = s.t, s.alt - s.agl, self._to_xy(s.lat, s.lon)
         if math.hypot(*here) > 40000.0:
             return
-        self._hills = [(p, g) for p, g in self._hills if math.dist(p, here) < 10000.0]
+        # Those near the way that is left count too: we shall come back to them.
+        left = [(here, here)] + [leg[:2] for leg in self._legs]
+        self._hills = [(p, g) for p, g in self._hills
+                       if math.dist(p, here) < 10000.0 or self._before_hills is None or any(self._beside(p, a, b) < 5000.0 for a, b in left)]
         if ground > self.alt0 + 300.0:
             self._hills.append((here, ground))
         highest, need = self._clear_of_hills()
         if need > self.pattern_alt + 50.0:
+            # A higher circuit is a longer one, and may only reach the next, higher hill (at Matsuyama four times round,
+            # 55 minutes): about to turn in, and well above this hill, we turn in.
+            if self._turning_in(here) and s.alt > highest + 1000.0:
+                return
+            if self._before_hills is None:
+                self._before_hills = self.pattern_alt
             self.pattern_alt = need + 300.0         # not again for every few feet
             self.log(f"[{s.t - self.t0:6.0f}s]   hills up to {highest:.0f} ft here: up to {self.pattern_alt:.0f} ft")
             self._rejoin(s)
+        elif self._before_hills is not None and max(self._before_hills, need + 300.0) < self.pattern_alt - 200.0:
+            self._lower_again(s, here, max(self._before_hills, need + 300.0))
+
+    @staticmethod
+    def _beside(p, a, b):
+        """How far p is from the way from a to b, m."""
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        k = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / max(dx * dx + dy * dy, 1.0), 0.0, 1.0)
+        return math.dist(p, (a[0] + k * dx, a[1] + k * dy))
+
+    def _base_leg(self):
+        """The last leg, if it is the one across to the start of the final."""
+        return self._legs[-1] if self._legs and abs(self._legs[-1][0][0] - self._legs[-1][1][0]) < 1.0 else None
+
+    def _turning_in(self, here):
+        base = self._base_leg()
+        return bool(base) and (len(self._legs) == 1 or len(self._legs) == 2 and math.dist(here, base[0]) < 2500.0)
+
+    def _lower_again(self, s, here, alt):
+        """The hills are behind us: back to the lower circuit, which turns in earlier, if that turn is still well ahead."""
+        base, x = self._base_leg(), self._circuit_shape(alt)[2]
+        if not base or len(self._legs) < 2 or self.go_arounds or here[0] < x + 3000.0:
+            return
+        corner = (x, base[0][1])
+        start = self._legs[-2][0]
+        if abs(start[1] - corner[1]) > 1.0 and len(self._legs) == 2:       # not along the runway: from here
+            start = here
+        self.pattern_alt = alt
+        self._legs = [(a, b, alt) for a, b, _ in self._legs[:-2]] + [(start, corner, alt), (corner, (x, 0.0), alt)]
+        self.log(f"[{s.t - self.t0:6.0f}s]   past the hills: down to {alt:.0f} ft")
 
     def _measure_runway(self, s):
         """While we fly along over the runway, note the height of the ground; past it, go by what was seen."""

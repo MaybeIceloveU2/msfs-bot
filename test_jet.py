@@ -587,6 +587,45 @@ def in_the_hills():
             f"never lower than {lowest:.0f} ft above the ground before the final, after {plane.t:.0f} s", log)
 
 
+class BayPlane(MountainPlane):
+    """Matsuyama on 2026-12-31: a hill 20 km north of the field, and mountains from 17 km before the runway on."""
+    LAT, LON, COURSE = 33.8272, 132.6997, 311.0
+
+    def ground_here(self):
+        n, e, a = (self.lat - self.LAT) * 111132, (self.lon - self.LON) * 111320 * math.cos(math.radians(self.LAT)), math.radians(self.COURSE)
+        x, y = n * math.cos(a) + e * math.sin(a), e * math.cos(a) - n * math.sin(a)
+        hill = 712.0 * clamp(1.0 - abs(y - 21000.0) / 9000.0, 0.0, 1.0)
+        far = [(0.0, 20.0), (11000.0, 180.0), (15000.0, 310.0), (17000.0, 700.0), (18500.0, 1150.0), (20000.0, 2000.0), (22500.0, 3790.0), (26000.0, 2100.0)]
+        back = next((g + (k - g) * (-x - d) / (c - d) for (d, g), (c, k) in zip(far, far[1:]) if d <= -x < c), 20.0 if x > 0 else 2100.0)
+        return max(20.0, hill, back)
+
+
+def hills_behind(height=1500.0):
+    """Each hill made the circuit higher, so longer, so that it reached the next higher hill: four times round, 55 minutes."""
+    runway = atc.Runway(BayPlane.LAT, BayPlane.LON, 311.0, 20.0, 2500.0, 45.0)
+    a = math.radians(311.0)
+    x, y = 2400.0, 22900.0
+    plane, log = BayPlane(lat=runway.lat + (x * math.cos(a) - y * math.sin(a)) / 111132,
+                          lon=runway.lon + (x * math.sin(a) + y * math.cos(a)) / 111320 / math.cos(math.radians(runway.lat)),
+                          hdg=178.0, airborne=(6007.0, 177.0)), []
+    plane.field = 20.0
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=height, cruise_alt=6000.0, destination=runway, land=True), log=log.append)
+    pilot.take_over(0.5)
+    controls, step, lowest = pilot.update(plane.state()), 0, 9999.0
+    while plane.t < 5000 and not pilot.result and not (plane.ground and pilot.phase in ("CIRCUIT", "FINAL")):
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2 == 0:
+            s = plane.state()
+            controls = pilot.update(s)
+            if pilot.phase == "CIRCUIT":
+                lowest = min(lowest, s.agl)
+    vs, x, y = getattr(pilot, "touchdown", (-9999.0, -9999.0, 0.0))
+    ok = pilot.result == "landed and stopped" and vs > -350 and abs(y) < 8 and lowest > 900.0 and plane.t < 1500
+    return (f"small jet, hills behind the field, circuit at {height:.0f} ft", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {pilot.go_arounds} go-arounds, "
+            f"never lower than {lowest:.0f} ft above the ground before the final, after {plane.t:.0f} s", log)
+
+
 def by_the_route():
     """San Francisco to Los Angeles as the game planned it, from just before the descent: the altitudes of the arrival."""
     way = [(35.28886, -119.82424, 0, 0), (34.91510, -119.47618, 26000, 29000), (34.74990, -119.32840, 23000, 27000), (34.65174, -119.24260, 20000, 24000),
@@ -641,7 +680,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
-            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(in_the_hills), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
             whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, *a) for a in ((False,), (True,), (False, True))]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:

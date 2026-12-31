@@ -61,6 +61,8 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | RJOM - RJBT | Career | -86 ft/min, 0.3 m off | PARTIAL | **Mission completed**, +88,216 Cr. Stayed at 14,000 ft although ATC and the Mission Step wanted 15,000 (fixed in the air). Turned round on the runway by itself |
 | 12-31 | Vision Jet | RKPU - RKSS | Career | -93 ft/min, 0.1 m off | PARTIAL | **Mission completed**, +198,066 Cr. One go-around: at 77 kt the aircraft kept giving full power by itself, which upset the approach. Bot restarted in the air to land at 88 kt. It now does so by itself (tested in the simulation only) |
 | 12-31 | Vision Jet | ZKSK - ZLIY | Career | -101 ft/min, 0.4 m off | PARTIAL | **Mission completed**, +111,714 Cr. Skipped while ATC was still talking, so one step stayed open; on the base leg the autopilot weaved 25 degrees to either side in the wind. Both changed since |
+| 12-31 | Vision Jet | ZFEC - RKNW | Career | -63 ft/min, 0.2 m off | PARTIAL | **Mission completed**, +132,752 Cr. Filled up too little and did not start until run again (fixed); could not read the screen for 90 s after the take-off, so the Mission Steps then were not answered by the bot |
+| 12-31 | Vision Jet | RKCH - RJOM | Career | -92 ft/min, 0.3 m off | PASS | **Mission completed**, +87,735 Cr. By itself from the headquarters to the pay |
 
 ## 3. Career features
 

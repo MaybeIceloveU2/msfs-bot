@@ -1117,6 +1117,9 @@ def way_off_runway(ground, saved, code, lat, lon, hdg, span, things):
             continue
         print(text)
         return taxi.Spot(*first[-1], taxi.EXIT, 0.0, 0.0, "behind the hold line"), first, (spot, rest)
+    if own:         # the stands are right behind the line (Changnyeong): all the way to ours
+        print("leaving the runway, straight to parking")
+        return own[1], own[0], None
     return None
 
 
@@ -1154,7 +1157,13 @@ def way_to_parking(sim, lat, lon, hdg, span, ask=None, leave=False, onward=None)
         except taxi.NoWay:
             print(f"  {wanted}, as planned, is taken or cannot be reached")
     print("the game gives no taxi route; choosing a free spot on this side of the runways")
-    way, spot = taxi.plan(ground, lat, lon, hdg, span, things)
+    try:
+        way, spot = taxi.plan(ground, lat, lon, hdg, span, things)
+    except taxi.NoWay as e:
+        try:
+            way, spot = taxi.plan_behind(ground, lat, lon, hdg, span, things)
+        except taxi.NoWay:
+            raise e
     return ground, spot, way, None
 
 

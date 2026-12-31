@@ -68,6 +68,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | RKTP - RKNN | Career | -88 ft/min, 0.5 m off | PASS | **Mission completed**, about +95,000 Cr. after the move and the fuel. By itself from the headquarters to the pay |
 | 12-31 | Vision Jet | RKCH - RKSS | Career | -79 ft/min, 0.7 m off | PARTIAL | **Mission completed**, about +76,000 Cr. after the move and the fuel. First with the faster taxi (19 kt on the runway). Stopped in front of the hold line instead of behind it (fixed), so the last steps stayed open; driven on with a one-off script until the game counted it |
 | 12-31 | Vision Jet | RKTN - RJOM | Career | -94 ft/min, 0.0 m off | PASS | **Mission completed**, about +155,000 Cr. after the move. Stopped behind the hold line by itself. Too slow: a hill far from the field made the circuit higher and longer, up to the next hills, and it went round again and again, 40 minutes lost (fixed since) |
+| 01-01 | Vision Jet | RJOM - RKCH | Career | -88 ft/min, 0.4 m off | PARTIAL | **Mission completed**, about +95,000 Cr. after the fuel. One circuit only, 22 minutes from the skip to the touchdown. The only exit was behind us and the stands right behind its hold line: the bot stayed on the runway (fixed); started again, it turned round and drove to the stand |
 
 ## 3. Career features
 

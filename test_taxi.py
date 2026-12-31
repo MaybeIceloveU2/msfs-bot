@@ -270,6 +270,23 @@ def test_lines():
     return ok
 
 
+def test_stands_at_the_line():
+    """Changnyeong: the only exit is behind us, and the stands are right behind its hold line. The bot stayed on the runway."""
+    import fly
+    points = [(219, 1161), (-188, -1004), (-201, -1067), (-190, -1005), (-195, -1026), (-201, -1035), (-215, -1035),
+              (-233, -1033), (-228, -1004), (-224, -985), (-235, -1042)]
+    joined = [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (7, 10)]
+    paths = [(taxi.RUNWAY if k < 2 else taxi.TAXI, a, b) for k, (a, b) in enumerate(joined)] + [(taxi.PARKING, 9, 0), (taxi.PARKING, 8, 1)]
+    spots = [taxi.Spot(-239, -982, 2, 7.0, 280.0, "parking 1"), taxi.Spot(-242, -1000, 2, 7.0, 280.0, "parking 2")]
+    g = taxi.Ground(LAT, LON, points, paths, spots, [(0.5, 5.0, 10.57, 2382.6, 30.7)], [6])
+    spot, way, onward = fly.way_off_runway(g, "", "RKCH", *g.latlon((-59, -328)), 8.0, 11.8, [])
+    line = taxi.smooth(way)
+    at = min(range(len(line)), key=lambda i: math.dist(line[i], points[6]))
+    ok = spot.name.startswith("parking") and onward is None and math.dist(line[at], points[6]) < 3.0 and len(line) - at > 35
+    print("ok  " if ok else "FAIL", f"stands right behind the hold line: turned round, to {spot.name}, {len(line) - 1 - at} m past the line")
+    return ok
+
+
 def test_push():
     """Nose in at a building, neighbours' spots beside us: pushed back, but not into anything."""
     roads = dict(lat=33.0, lon=130.0, points=[(0, 0), (0, 40), (400, 40), (400, 160), (400, 200), (-900, 200), (900, 200)],
@@ -442,4 +459,4 @@ if __name__ == "__main__":
     test_planned_spot()
     test_light()
     test_big()
-    sys.exit(not test_lines() or not test_push() or main())
+    sys.exit(not test_lines() or not test_stands_at_the_line() or not test_push() or main())

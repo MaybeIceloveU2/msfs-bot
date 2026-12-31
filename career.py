@@ -128,10 +128,23 @@ class TooLittle(Trouble):
     """The tank could not be filled far enough."""
 
 
+def _below_the_name(page):
+    """Where "Manage Aircraft" is. In front of the bright windows of one hangar it could not be read at all."""
+    name = next((l for l in page.between(0.8, 1.0, 0.18, 0.26) if re.search("cirrus", l["text"], re.I)), None)
+    return name and (name["x"] + 80 * page.size[0] / 1920, name["y"] + 109 * page.size[1] / 1080)
+
+
 def look_after(page, log=print):
     """On the page of a mission we have accepted: maintenance, fuel, and then "Fly". False if that page is not shown."""
-    page.look()
-    if not page.spot("fly", 0.8) or not page.spot("m?anage aircraft"):
+    for n in range(6):
+        page.look()
+        manage = page.spot("m?anage aircraft") or (n > 1 and _below_the_name(page))
+        if page.spot("fly", 0.8) and manage:
+            break
+        if panel(page.lines):
+            return False        # we are in the mission already
+        page.sleep(1.5)
+    else:
         return False
     needed = 0
     for _ in range(4):          # once read as 0, and then nothing would have been filled up
@@ -140,7 +153,9 @@ def look_after(page, log=print):
             break
         page.sleep(1.5)
         page.look()
-    page.press("m?anage aircraft", wait=4.0)
+    page.click(*manage)
+    page.sleep(4.0)
+    page.look()
     _maintain(page, log)
     _fill_up(page, needed, log)
     page.key(VK_ESCAPE)

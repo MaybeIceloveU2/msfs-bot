@@ -31,8 +31,9 @@ class Game:
 
     @property
     def latest(self):
-        return int(self.clock.now / 0.6), self.lines(), (1920, 1080)
+        return int(self.clock.now / 0.6), [l for l in self.lines() if not (self.bright and l["text"] == "anage Aircraft")], (1920, 1080)
 
+    bright = False      # a button in front of a bright window cannot be read
     blind = False       # the figures cannot be read while filling up for the first time
 
     def go(self, page):
@@ -137,6 +138,9 @@ assert "only" in refuses(career.look_after, game(needed=850)[1], quiet)
 g, page = game(have=360, needed=450)
 g.blind = True
 assert career.look_after(page, quiet) and g.paid == ["fuel", "fuel"] and 640 <= g.have <= 710, (g.paid, g.have)       # stopped too early: once more
+g, page = game()
+g.bright = True
+assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"], (g.page, g.paid)
 g, page = game(engine="Worn", have=560)
 assert career.look_after(page, quiet) and g.paid == ["care"]
 g, page = game(check="in 50 min", have=560)

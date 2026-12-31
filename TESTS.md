@@ -55,6 +55,8 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | ZKCH - ZYYY | Career | -147 ft/min, 0.5 m off | PASS | **Mission completed**, +129,383 Cr |
 | 12-31 | Vision Jet | RKPU - RJBT | Career | -98 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +94,266 Cr. One go-around; all exits were behind the aircraft, so the bot stopped on the runway (it now turns round and drives back, seen in the game) |
 | 12-31 | Vision Jet | RJOB - RKCH | Career | crashed | FAIL | After the skip the bot flew its own circuit at 1,500 ft and hit a mountain. It now stays 2,000 ft above the highest hills it has seen (tested in the simulation only) |
+| 12-31 | Vision Jet | RKES - RJOC | Career | -72 ft/min, 0.1 m off | PASS | **Mission completed**, +126,431 Cr |
+| 12-31 | Vision Jet | RJOC - RJAF | Career | -82 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +76,325 Cr. The radio window covered the offer to skip to the shutdown, so the bot parked and stopped there (fixed) |
 
 ## 3. Career features
 

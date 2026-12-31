@@ -285,7 +285,8 @@ def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=60.0, pa
             if end():
                 acted, tries, ended = now, tries + 1, True
                 log("  bot: holding CTRL+SHIFT+E to shut everything down")
-        elif steps.skip == "shutdown" and (not steps.waiting(now, 12.0) or now - began > 15.0) and skip():      # "cancel IFR" may stay open for good
+        elif (steps.skip == "shutdown" or steps.skip is None and now - began > 30.0 and re.search("taxi", steps.phase, re.I)
+              ) and (not steps.waiting(now, 12.0) or now - began > 15.0) and skip():      # "cancel IFR" may stay open for good
             acted, tries, moved = now, tries + 1, True
             log("  bot: holding ALT+N to skip to the shutdown")
     return False

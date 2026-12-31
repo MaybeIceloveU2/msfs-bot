@@ -78,6 +78,7 @@ class Steps:
         self._when = {}         # step: when it was last read as open
         self.pressed = -99.0    # when we last pressed Enter for one
         self._down = self._land = 0             # readings in a row that send us down, that have us land
+        self.phase = ""                         # the panel's heading
         self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
         self.landed = False     # "Taxi" comes twice in a mission
         self._off = 0           # readings in a row with the last step, to shut everything down
@@ -132,6 +133,7 @@ class Steps:
         if not found:
             return
         phase, rows = found
+        self.phase = phase.strip()
         still = [text for text, done in rows if not done]
         self._down = self._down + 1 if any(DOWN.match(text) for text in still) else 0
         self._land = self._land + 1 if any(LAND.match(text) for text in still) else 0

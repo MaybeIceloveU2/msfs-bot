@@ -62,10 +62,10 @@ class Game:
             return []
         if self.page == "done":
             return [line("Mission Performances", 39, 462), line("Next", 1583, 1026)]
-        steps = {"In": ["Press to announce taxi to parking via radio"], "End of flight": ["Hold CTRL + SHIFT + E to", "complete shutdown procedure"], "Drive": ["Follow the taxi ribbon"],
+        steps = {"In": ["Press to announce taxi to parking via radio"], "End of flight": ["Hold CTRL + SHIFT + E to", "complete shutdown procedure"], "Drive": ["Follow the taxi ribbon"], "Hidden": ["Press release parking brakes"],
                  "Preflight": ["Remove chocks", "Remove engine cover"], "Taxi": ["Press to request taxi clearance", "Press to acknowledge taxi clearance via radio", "Stop before holdshort line"],
                  "Takeoff": ["Press to request takeoff clearance via radio"]}[self.page]
-        rows = [line("@ Mission Steps", 1524, 75), line(self.page, 1526, 112)] + [line(t, 1567, 150 + 50 * n) for n, t in enumerate(steps[self.steps_done:])]
+        rows = [line("@ Mission Steps", 1524, 75), line("Taxi" if self.page == "Hidden" else self.page, 1526, 112)] + [line(t, 1567, 150 + 50 * n) for n, t in enumerate(steps[self.steps_done:])]
         return rows + ([line({"Preflight": "Hold +@to skip to Taxi", "Taxi": "Hold skip to takeoff", "In": "Hold skip to shutdown"}[self.page], 1527, 80 + 50 * len(rows))] if self.page in ("Preflight", "Taxi", "In") else [])
 
     def click(self, x, y):
@@ -97,10 +97,10 @@ class Game:
 
     def skip(self):
         self.skipped.append(self.page)
-        assert self.page in ("Preflight", "Taxi", "In"), f"skipped on {self.page}"
+        assert self.page in ("Preflight", "Taxi", "In", "Hidden"), f"skipped on {self.page}"
         if self.frozen:
             return True
-        self.go({"Preflight": "film", "Taxi": "Takeoff", "In": "End of flight"}[self.page])
+        self.go({"Preflight": "film", "Taxi": "Takeoff", "In": "End of flight", "Hidden": "End of flight"}[self.page])
         self.steps_done = 0
         return True
 
@@ -166,6 +166,8 @@ done, g, ends, still = to_the_end("In")
 assert done and g.skipped == ["In"] and ends == ["End of flight"] and still and 1 <= g.keys.count(career.VK_RETURN) <= 2, (done, g.skipped, ends, g.keys)
 done, g, ends, still = to_the_end("Drive")          # nothing offered: we drive to the stand ourselves
 assert not done and not g.skipped and not ends
+done, g, ends, still = to_the_end("Hidden")         # the window with the radio covers the offer, as at Matsumoto
+assert done and g.skipped == ["Hidden"] and ends == ["End of flight"], (done, g.skipped, ends)
 
 # When is a step stuck?
 def read(steps, texts, times, start=0.0, phase="Climb"):

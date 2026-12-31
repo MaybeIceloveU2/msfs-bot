@@ -45,6 +45,7 @@ class Round:
         self.landed = False     # from then on never Restart: the mission is as good as done
         self.asked = -99.0
         self.last = None
+        self.climb = 0.0        # ft, the last step "Climb to" that we followed
 
     def watch(self, state, pilot, steps, skip, now, log=print):
         """Call in the air with every state. Presses Skip once the climb is done; raises Again when the game has moved us."""
@@ -52,6 +53,11 @@ class Round:
         if last and self.skips and not self.skipped and _apart(last, state) > 1500.0 + 300.0 * max(0.0, state.t - last.t):
             self.skipped = True
             raise Again("the game has skipped to the descent")
+        high = getattr(steps, "climb", 0.0)
+        if high and high != self.climb and not self.skipped and pilot.phase in ("CLIMB", "CIRCUIT") and high > pilot.pattern_alt:
+            # The game's plan said 14,000 ft, ATC and the Mission Step 15,000: the skip is not offered before that step is ticked.
+            self.climb = high
+            pilot.assign_altitude(math.ceil((high + 50.0) / 500.0) * 500.0)
         if (self.skipped or steps.skip != "descent" or self.skips >= 3 or now - self.asked < 40.0 or steps.waiting(now) or state.on_ground
                 or state.agl < 1500 or state.ias < pilot.ac.approach + 10 or abs(state.bank) > 15 or pilot.phase not in ("CLIMB", "CIRCUIT", "CRUISE")):
             return

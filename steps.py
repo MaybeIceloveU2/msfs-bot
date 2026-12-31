@@ -22,6 +22,7 @@ OTHER_KEY = re.compile(r"\b(ctrl|control|alt|shift|tab|gears?|(?:parking )?brake
 DOWN = re.compile(r"\W*(descend|start (?:the|your) descent|begin (?:the|your) descent|land|approach)\b", re.I)
 LAND = re.compile(r"\W*land\b", re.I)
 PHASE = re.compile(r"\W*(Preflight|Taxi|Take-?off|Climb|Cruise|Descent|Approach|Landing|Shutdown)\W*")
+CLIMB = re.compile(r"\W*(?:climb to|reach)\s*(\d{1,5}(?:[.,]\d)?)\s*(k)?m\b", re.I)       # "Climb to 4550m", "Reach 8km"
 SKIP = re.compile(r"skipto(taxi|takeoff|descent|shutdown)")
 SHUTDOWN = re.compile(r"complete\s*shut\s*down", re.I)
 
@@ -81,6 +82,7 @@ class Steps:
         self.phase = ""                         # the panel's heading
         self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
         self.landed = False     # "Taxi" comes twice in a mission
+        self._climb = (0.0, 0)  # ft the mission wants us to climb to, and for how many readings
         self._off = 0           # readings in a row with the last step, to shut everything down
         self._open = False      # a step for Enter, or one that has us wait, is still open
         self._open_since = None
@@ -100,6 +102,11 @@ class Steps:
     @property
     def land(self):
         return self._land > 1
+
+    @property
+    def climb(self):
+        """The altitude in feet that the open steps want us to climb to, or 0."""
+        return self._climb[0] if self._climb[1] > 1 else 0.0
 
     @property
     def skip(self):
@@ -137,6 +144,8 @@ class Steps:
         still = [text for text, done in rows if not done]
         self._down = self._down + 1 if any(DOWN.match(text) for text in still) else 0
         self._land = self._land + 1 if any(LAND.match(text) for text in still) else 0
+        high = next((float(m[1].replace(",", ".")) * (1000.0 if m[2] else 1.0) / 0.3048 for text in still if (m := CLIMB.match(text))), 0.0)
+        self._climb = (high, self._climb[1] + 1 if high == self._climb[0] else 1)
         self._off = self._off + 1 if any(SHUTDOWN.search(text) for text in still) else 0
         offer = SKIP.search(re.sub(r"[^a-z|]", "", "|".join([phase] + [text for text, _ in rows]).lower().replace("0", "o")))
         offer = offer and offer[1]

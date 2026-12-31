@@ -150,9 +150,9 @@ def interpret(text):
     wants = {}
     if re.search(r"\bgo[ -]?around\b", said):
         wants["go_around"] = True
-    m = re.search(r"\b(?:climb|descend|descent|maintain)\b[a-z ]*?\b(\d{3,5})\b(?! *(?:knots|kts))", said)
+    m = re.search(r"\b(?:climb|descend|descent|maintain)\b[a-z ]*?\b(\d{1,2} \d{3}|\d \d{4}|\d{3,5})\b(?! *(?:knots|kts))", said)
     if m:
-        wants["altitude"] = float(m[1])
+        wants["altitude"] = float(m[1].replace(" ", ""))        # "1 5,000 ft" was no order, and we stayed at 14,000
     m = re.search(r"\bheading\b(?: to| of)? *(\d{1,3})\b", said)
     if m and 0 < int(m[1]) <= 360:
         wants["heading"] = float(m[1])

@@ -3,6 +3,7 @@ from atc import ASK_LANDING, ASK_TAKEOFF, interpret, lets_down, lets_land, names
 import screen
 from pilot import wrap
 
+assert interpret("IRW, please expedite your climb 1 5,000 ft.") == {"altitude": 15000}      # as the screen reader gave it
 assert interpret("ASXGS, climb and maintain 3,500") == {"altitude": 3500}
 assert interpret("descend and maintain 2,O00 feet") == {"altitude": 2000}
 assert interpret("turn left heading 270, maintain 2500") == {"heading": 270, "altitude": 2500}

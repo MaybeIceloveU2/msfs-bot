@@ -226,6 +226,19 @@ except Again:
 r.watch(state(t=703.0, lat=20.9), pilot(), offered, lambda: 1 / 0, 1303.0, quiet)       # skipped once, never again
 Round().watch(state(lat=30.0), pilot("FINAL"), offered, lambda: 1 / 0, 1.0, quiet)
 
+# "Climb to 4550m" while the game's plan says 14,000 ft: up to 15,000, asked for once.
+steps, orders, r = Steps(lambda: True, quiet), [], Round()
+for n in range(3):
+    steps.step([line("@ Mission Steps", 1524, 75), line("Climb", 1526, 112), line("Climb to 4550m", 1567, 150), line("Fly to URDET", 1567, 200)], n)
+climber = pilot("CIRCUIT")
+climber.pattern_alt, climber.assign_altitude = 14000.0, orders.append
+for n in range(3):
+    r.watch(state(), climber, steps, lambda: 1 / 0, n, quiet)
+assert orders == [15000.0] and round(steps.climb) == 14928, (orders, steps.climb)
+climber.pattern_alt, r = 16000.0, Round()
+r.watch(state(), climber, steps, lambda: 1 / 0, 9.0, quiet)
+assert orders == [15000.0]
+
 # The next mission: only those with the VIP sign, the best paid one first, if our aircraft can do it and the move is cheap.
 class Menu:
     """The pages from the end of a mission to the hangar of the next, with the texts as they were read in the game."""

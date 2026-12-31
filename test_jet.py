@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 import atc
 import fly as fly_py
 from flight_model import RHO, Plane
-from jet import Jet, JetPilot
+from jet import Jet, JetPilot, SmallJet, SmallJetPilot
 from learn import Learner
 from pilot import FT, G, KT, Mission, clamp
 from test_fly import FakeSim, at
@@ -24,16 +24,21 @@ from test_pilot import wind
 
 # Read from the game's 737 Max 8 BBJ; the rest of the model is textbook values for that size.
 GAME_737 = dict(vs0=121.0, vs1=179.0, weight=55432.0, max_weight=82418.0, flap_notches=8)
+# Read from the game's Vision Jet; its steering and engine were tried on the runway, the rest is a guess for that size.
+GAME_VISION = dict(vs0=67.0, vs1=86.0, weight=2087.0, max_weight=2740.0, flap_notches=2)
 NO_LIFT = (0.0, 0.18, 0.24, 0.36, 0.42, 0.52, 0.64, 0.75, 0.88)     # lift added by each flap position
 FLAP_DRAG = (0.0, 0.006, 0.009, 0.014, 0.018, 0.028, 0.042, 0.058, 0.085)
 
 
 class JetPlane(Plane):
     """Two engines that need seconds to answer, much inertia, a tail that can strike."""
+    GAME, AREA, THRUST, BACK, KICK = Jet(**GAME_737), 127.3, 250e3, 60e3, 2.2
+    NO_LIFT, FLAP_DRAG = NO_LIFT, FLAP_DRAG
+    REF, QUICK, STEER, SLOW = 210.0, 1.0, (1.8, 10.0), 0.5      # kt; how much quicker than a 737; deg/s per m/s and at most; s
 
     def __init__(self, mass=55432.0, notches=8, response=1.0, **more):
-        ac = Jet(**{**GAME_737, "weight": mass})
-        super().__init__(vs0=ac.vs0, vs1=ac.vs1, mass=mass, area=127.3, notches=notches, response=response, **more)
+        ac = type(self.GAME)(**{**(GAME_737 if notches == 8 else GAME_VISION), "weight": mass})
+        super().__init__(vs0=ac.vs0, vs1=ac.vs1, mass=mass, area=self.AREA, notches=notches, response=response, **more)
         self.n1 = 20.0 + 60.0 * (more.get("airborne") is not None)
         self.stab, self.gear, self.lifted, self.tail = 0.0, 0.0 if more.get("airborne") else 1.0, 0.0, 0.0
         self.pitch = 0.0 if self.ground else 4.0
@@ -59,23 +64,23 @@ class JetPlane(Plane):
             old = getattr(self, name)
             setattr(self, name, old - old / 3.0 * dt + self.gust * math.sqrt(2 * dt / 3.0) * self.rng.gauss(0, 1))
         alpha = self.pitch - self.gamma if not self.ground else self.pitch
-        q, r2 = 0.5 * RHO * self.v ** 2 * self.area, (self.v / (210 * KT)) ** 2
+        q, r2 = 0.5 * RHO * self.v ** 2 * self.area, (self.v / (self.REF * KT)) ** 2
         share = math.sqrt(clamp(self.flap / self.notches, 0, 1))
         clmax = self.clmax + share * (self.clmax_full - self.clmax)
-        cl = 0.20 + part(NO_LIFT) + 0.096 * alpha
+        cl = 0.20 + part(self.NO_LIFT) + 0.096 * alpha
         if cl > clmax:
             cl = max(0.4, clmax - 0.15 * (cl - clmax))
         cl *= 1.0 - 0.7 * self.lifted
-        cd = 0.022 + 0.045 * cl ** 2 + part(FLAP_DRAG) + 0.018 * self.gear + 0.08 * self.lifted
+        cd = 0.022 + 0.045 * cl ** 2 + part(self.FLAP_DRAG) + 0.018 * self.gear + 0.08 * self.lifted
         if not self.ground and self.h < 25:
             cd -= 0.010 * cl ** 2
         lift, drag = q * cl, q * cd
         fan = clamp((self.n1 - 15.0) / 85.0, 0, 1) ** 1.8
-        thrust = 250e3 * fan * (1.0 - self.v / 430.0) - (60e3 * c.reverse if self.ground else 0.0)
+        thrust = self.THRUST * fan * (1.0 - self.v / 430.0) - (self.BACK * c.reverse if self.ground else 0.0)
 
         # pitch: short period about 1.5 rad/s at 210 kt; the engines hang low and lift the nose
         want = 4.2 + self.stab - 0.35 * self.flap + 13.0 * self.resp * c.elevator
-        qdot = r2 * 2.3 * (want - alpha) - 1.7 * math.sqrt(r2) * self.q + 2.2 * (fan - 0.25)
+        qdot = r2 * 2.3 * (want - alpha) * self.QUICK ** 2 - 1.7 * self.QUICK * math.sqrt(r2) * self.q + self.KICK * (fan - 0.25)
         if self.ground:
             self.q = max(0.0, self.q + (qdot - 1.5) * dt) if self.pitch <= 0 else self.q + (qdot - 1.5) * dt
             self.pitch = max(0.0, self.pitch + self.q * dt)
@@ -84,7 +89,7 @@ class JetPlane(Plane):
         else:
             self.q += qdot * dt
             self.pitch += self.q * dt
-        self.p += (r2 ** 0.5 * 2.0 * (30.0 * self.resp * c.aileron + 0.6 + 3.0 * self.gust * self.rng.gauss(0, 1) - self.p)) * dt
+        self.p += (r2 ** 0.5 * 2.0 * self.QUICK * (30.0 * self.resp * c.aileron + 0.6 + 3.0 * self.gust * self.rng.gauss(0, 1) - self.p)) * dt
         if self.ground:
             self.p = self.bank = 0.0
         self.bank += self.p * dt
@@ -93,8 +98,8 @@ class JetPlane(Plane):
         if self.ground:
             along = self.ve * math.sin(a) + self.vn * math.cos(a)
             cross = self.we * math.cos(a) - self.wn * math.sin(a)
-            steer = min(1.8 * along, 10.0)
-            self.r += (steer * c.rudder - 0.05 * cross * min(along, 40) / 10 + 0.15 - self.r) * dt / 0.5
+            steer = min(self.STEER[0] * along, self.STEER[1])
+            self.r += (steer * c.rudder - 0.05 * cross * min(along, 40) / 10 + 0.15 - self.r) * dt / self.SLOW
             self.hdg += self.r * dt
             force = thrust - drag - (0.015 + 0.38 * c.brake) * max(0.0, self.m * G - lift)
             along = max(0.0, along + force / self.m * dt)
@@ -122,6 +127,55 @@ class JetPlane(Plane):
                 self.tail = max(self.tail, self.pitch)
         self.lat += self.vn * dt / 111132.0
         self.lon += self.ve * dt / (111320.0 * math.cos(math.radians(self.lat)))
+
+
+class SmallJetPlane(JetPlane):
+    """One engine on top of the body, which pushes the nose down; quick to answer, no reverse, no spoilers."""
+    GAME, AREA, THRUST, BACK, KICK = SmallJet(**GAME_VISION), 18.18, 8200.0, 0.0, -4.0
+    NO_LIFT, FLAP_DRAG = (0.0, 0.35, 0.70), (0.0, 0.020, 0.060)
+    REF, QUICK, STEER, SLOW = 120.0, 2.0, (6.8, 40.0), 0.2
+
+    def __init__(self, mass=2087.0, **more):
+        super().__init__(mass=mass, notches=2, **more)
+
+    def step(self, c, dt):
+        assert not c.reverse or self.ground
+        c = copy.copy(c)
+        c.reverse, c.spoilers = 0.0, "in"
+        super().step(c, dt)
+
+
+def small(name):
+    """A circuit with a small jet."""
+    extra, notes = {**CASES, "very quick": (dict(response=3.0), {}), "elsewhere": ({}, dict(destination=True)), "much drag": ({}, dict(drag=True))}[name]
+    plane, log = SmallJetPlane(**{k: v for k, v in extra.items() if k != "mass"}), []
+    if notes.get("drag"):       # as slow to answer, and as much held back by full flaps, as the real one at Beihai
+        plane.FLAP_DRAG, plane.QUICK = (0.0, 0.020, 0.100), 1.0
+    mission = Mission(pattern_height=1500.0, aim=200.0, runway=atc.Runway(13.9, 100.6, 70.0, 304.0, 3000.0, 200.0))
+    if notes.get("destination"):
+        mission.destination = atc.Runway(14.1, 100.75, 40.0, 304.0, 3000.0, 200.0)
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), mission, log=log.append)
+    controls, step, slow, limit, late = pilot.update(plane.state()), 0, 9.0, -99.0, 0.0
+    while plane.t < 1800 and not pilot.result and not (plane.ground and pilot.phase in ("CLIMB", "CIRCUIT", "FINAL")):
+        plane.step(controls, 1 / 120)
+        controls.trim, step = 0, step + 1
+        if step % 2 == 0:
+            controls = pilot.update(plane.state())
+        if plane.h > 15:
+            slow = min(slow, plane.v / KT / pilot.ac.stall(plane.flap))
+            if pilot.phase == "FINAL" or pilot.phase == "CIRCUIT" and len(pilot._legs) == 1:
+                late = max(late, pilot.ac.approach - plane.v / KT)
+            limit = max(limit, plane.v / KT - (250, 190, 150)[math.ceil(plane.flap - 0.05)])
+    vs, x, y = getattr(pilot, "touchdown", (-9999.0, -9999.0, 0.0))
+    ok = (pilot.result == "landed and stopped" and vs > -300 and 50 < x < 800 and abs(y) < 6 and not pilot.go_arounds and not plane.nose_first
+          and plane.tail < 11 and slow > 1.08 and limit < 0 and plane.max_bank < 32)
+    if notes.get("drag"):       # only the speed on the way down counts here
+        ok = pilot.result == "landed and stopped" and late < 4.5
+    return (f"small jet, {name}", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {y:+.1f} m off, {pilot.go_arounds} go-arounds, tail {plane.tail:.1f}, "
+            f"bank {plane.max_bank:.0f}, slowest {slow:.2f} x stall, {late:.0f} kt too slow at most, flaps {-limit:.0f} kt below their limit, {plane.t / 60:.0f} min", log)
+
+
+SMALL_CASES = "calm", "crosswind left 15", "gusty", "sluggish controls", "very quick", "slow frame rate", "elsewhere", "much drag"
 
 
 # The runway heading is 070, 3000 m long, in every case.
@@ -277,6 +331,59 @@ def in_the_cockpit(autopilot):
             f"touchdown {down[0]:.0f} ft/min, {down[1]:.0f} m along, {down[2]:+.1f} m off, autopilot {sim.ap_time:.0f} s", text.splitlines())
 
 
+class VisionSim(JetSim):
+    """The Vision Jet in the pretend simulator. As in the game it hears no event for flaps, gear and parking brake, only its
+    own levers, and its thrust lever springs back unless it is moved by the axis."""
+    def __init__(self):
+        super().__init__()
+        self.plane = SmallJetPlane(lat=self.plane.lat, lon=self.plane.lon, hdg=70.4)
+        self.robot = SmallJetPilot(SmallJet(**GAME_VISION), log=lambda text: None)
+        self.c.flaps, self.c.gear_down = 1, True
+        self.levers = {fly_py.PARKING_LEVER: 1.0, fly_py.FLAP_LEVER: 1.0, fly_py.GEAR_LEVER: 1.0}
+        self.moved = {name: set() for name in self.levers}
+
+    def switches(self):
+        return set(FakeSim.switches(self)) | set(self.levers)
+
+    def set_switch(self, name, value):
+        if name not in self.levers:
+            return
+        assert name != fly_py.GEAR_LEVER or value or not self.plane.ground, "gear up on the ground"
+        self.levers[name] = value
+        self.moved[name].add(value)
+        self.c.flaps, self.c.gear_down = int(self.levers[fly_py.FLAP_LEVER]), self.levers[fly_py.GEAR_LEVER] > 0.5
+        self.parking = self.levers[fly_py.PARKING_LEVER]
+
+    def set(self, var, units, value):
+        assert not var.startswith("GENERAL ENG THROTTLE"), "its lever springs back"
+        super().set(var, units, value)
+
+    def event(self, name, value=0):
+        if not name.startswith(("FLAPS", "GEAR", "PARKING", "SPOILERS")):
+            super().event(name, value)
+
+
+def in_the_small_cockpit(near):
+    """The whole of fly.py with the Vision Jet."""
+    sim, log = VisionSim(), io.StringIO()
+    fly_py.time = types.SimpleNamespace(monotonic=lambda: sim.clock, sleep=sim.tick, strftime=lambda f: "flight-test.csv")
+    info = dict(title="Vision Jet", engines=1, engine_type=fly_py.JET, retractable=1, vs1=86, span=11.7, running=1.0, on_runway=1.0, max_weight=2740.0)
+    cockpit = fly_py.Cockpit(sim, info, locked=True)
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=1500.0, aim=200.0, near=near), log=print)
+    os.chdir(tempfile.mkdtemp())
+    with contextlib.redirect_stdout(log):
+        try:
+            fly_py.fly(sim, cockpit, pilot, atc.Radio(sim, sim, sim.open_radio, print))
+        except (fly_py.Handover, AssertionError) as e:
+            print("stopped:", repr(e))
+    text, down = log.getvalue(), getattr(pilot, "touchdown", (-9999, 0, 0))
+    ok = ("landed and stopped" in text and down[0] > -300 and abs(down[2]) < 6 and not sim.plane.nose_first and pilot.go_arounds == 0
+          and sim.ap_time > 60 and sim.moved[fly_py.FLAP_LEVER] >= {0.0, 1.0, 2.0} and sim.moved[fly_py.GEAR_LEVER] == {0.0, 1.0}
+          and sim.levers[fly_py.GEAR_LEVER] == 1.0 and sim.plane.flap > 1.9)
+    return (f"in the small cockpit{', near' if near else ''}", ok, f"touchdown {down[0]:.0f} ft/min, {down[1]:.0f} m along, {down[2]:+.1f} m off, "
+            f"autopilot {sim.ap_time:.0f} s, {sim.plane.t / 60:.0f} min, levers {[sorted(v) for v in sim.moved.values()]}", text.splitlines())
+
+
 class HillPlane(JetPlane):
     """Sedona: a short runway that climbs 94 ft on top of a table mountain. Weak brakes, no reverse."""
     LAT, LON, COURSE, LENGTH = 34.84369, -111.79456, 45.746, 1558.5
@@ -416,6 +523,7 @@ def main():
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
             whole += [] if names else [pool.submit(from_high), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, n) for n in (False, True)]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:
         print(f"{'ok  ' if ok else 'FAIL'} {name:20} {text}")

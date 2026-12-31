@@ -176,6 +176,7 @@ class Radio:
         self.data = sim.subscribe(VARS)
         self.values = None
         self.hold = False
+        self.let_go = False         # ATC has said "services terminated"
         self.tower = None           # (MHz, lat, lon) of the destination: call it when near
         self.destination = None     # its code, to pick it from the game's list of airports
         self.menu = None            # {number: answer} the game offers now; None if its radio window is closed
@@ -242,9 +243,11 @@ class Radio:
             self._told["altitude"] = v["altitude"]      # we take over in the air: an order from before the descent
         if v["altitude"] > 100 and self._told.get("altitude") != v["altitude"] and pilot.phase:
             self._told["altitude"] = v["altitude"]
-            if not self.career:         # there it said 8,000 ft while the controller said 4,000: only his words count
+            # In the Career it said 8,000 ft while the controller said 4,000; and it wanders by itself once ATC has let us go.
+            if not self.career and not self.let_go:     # then only the spoken words count
                 pilot.assign_altitude(v["altitude"])
-        if v["landing_rw"] not in ("", "None") and pilot.phase:
+        # In the Career the route names the runway; the place the game gives for it here was 2 km off after a skip.
+        if v["landing_rw"] not in ("", "None") and pilot.phase and not self.career:
             runway = runway_from(v)
             if runway:
                 pilot.assign_runway(runway, v["landing_rw"])
@@ -309,6 +312,8 @@ class Radio:
             self._obey(interpret(text), pilot, v)
             if "CLEARED" in flat:
                 self.hold = False
+            if "SERVICES TERMINATED" in text.upper():
+                self.let_go = True
             if self.menu is None:
                 self._blind = now + 6.0         # by then ATC has finished speaking
         self._work_window(now)
@@ -482,6 +487,8 @@ class Radio:
         if wants.get("taxi"):
             self.hold = False
             self.taxi_given = True
+        if not getattr(pilot, "phase", None):       # we only drive: "expedite your climb" is for nobody here
+            return
         if wants.get("go_around"):
             pilot.order_go_around("ATC says so")
         if "altitude" in wants:

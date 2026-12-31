@@ -179,6 +179,18 @@ def _mouse(flags, dx=0, dy=0):
     user.SendInput(1, ctypes.byref(event), ctypes.sizeof(Input))
 
 
+def _on_screen(hwnd, x, y):
+    spot = w.POINT(int(x), int(y))
+    user.ClientToScreen(hwnd, ctypes.byref(spot))
+    return spot
+
+
+def _reachable(hwnd, spot):
+    """Would a click there reach the game, and not something in front of it?"""
+    user.WindowFromPoint.argtypes, user.WindowFromPoint.restype = [w.POINT], w.HWND
+    return user.WindowFromPoint(spot) == hwnd
+
+
 def click_game(x, y):
     """Click one point of the game's window, and only there; then put the pointer and the front window back. True if it clicked."""
     hwnd, before, home = game_window(), user.GetForegroundWindow(), w.POINT()
@@ -186,8 +198,13 @@ def click_game(x, y):
     if not hwnd or not bring_game_forward():
         return False
     time.sleep(0.5)             # s for the game to notice that it is in front
-    spot = w.POINT(int(x), int(y))
-    user.ClientToScreen(hwnd, ctypes.byref(spot))
+    spot = _on_screen(hwnd, x, y)
+    if not _reachable(hwnd, spot):      # a window on the desktop, with the taskbar over its lowest buttons
+        _chord(0x12, 0x0D)              # ALT + Enter: back to full screen
+        time.sleep(3.0)
+        spot = _on_screen(hwnd, x, y)
+        if not _reachable(hwnd, spot):
+            return False
     user.SetCursorPos(spot.x, spot.y)
     for step in (1, -1):        # the game lights a button up only when the pointer really moves
         _mouse(0x0001, step, 0)
@@ -195,6 +212,7 @@ def click_game(x, y):
     done = game_in_front()      # look again right before clicking
     if done:
         for flags in (0x0002, 0x0004):      # left button down, up
+            user.SetCursorPos(spot.x, spot.y)       # someone may be moving the mouse just now
             _mouse(flags)
             time.sleep(0.12)
     user.SetCursorPos(home.x, home.y)
@@ -211,6 +229,7 @@ class GameKey:
     SETTLE = 0.5        # s for the game to notice that it has the keyboard
 
     WITHOUT = "so the key was not pressed"
+    HANDS = threading.Lock()    # one key at a time: Enter while ALT is held for a skip takes the game out of full screen
 
     def __init__(self, vk, log=print):
         self.vk, self.log = vk, log
@@ -229,6 +248,9 @@ class GameKey:
         if self._thread:
             self._thread.join(seconds)
 
+    def _strike(self):
+        _type(self.vk)
+
     def _press(self):
         before = user.GetForegroundWindow()
         if not game_in_front():
@@ -241,9 +263,10 @@ class GameKey:
                 self.log(f"  bot: Windows kept the game in the background, {self.WITHOUT}; click the game window")
                 return
             time.sleep(self.SETTLE)
-        if game_in_front():         # look again right before typing
-            _type(self.vk)
-            self.pressed += 1
+        with GameKey.HANDS:
+            if game_in_front():     # look again right before typing
+                self._strike()
+                self.pressed += 1
         if before and before != game_window() and game_in_front():
             time.sleep(0.1)
             to_front(before)
@@ -255,3 +278,38 @@ class RadioKey(GameKey):
 
     def __init__(self, log=print):
         super().__init__(VK_RADIO, log)
+
+
+class SkipKey(GameKey):
+    """The Career's "Hold ALT + N to skip to ...". It has to be held; held longer than needed it could skip twice."""
+    WITHOUT = "so nothing was skipped"
+    HOLD = 5.0
+    KEY, WITH = 0x4E, (0x12,)
+
+    def __init__(self, log=print):
+        super().__init__(self.KEY, log)
+
+    def _strike(self):
+        def key(vk, flags):
+            k = Input(type=1)
+            k.u.ki = KeyInput(vk=vk, scan=user.MapVirtualKeyW(vk, 0), flags=flags)
+            user.SendInput(1, ctypes.byref(k), ctypes.sizeof(Input))
+        try:
+            for vk in self.WITH:
+                key(vk, 0)
+            time.sleep(0.15)
+            end = time.monotonic() + self.HOLD
+            while time.monotonic() < end and game_in_front():
+                key(self.vk, 0)             # held down, as a hand would
+                time.sleep(0.05)
+        finally:
+            key(self.vk, 2)
+            time.sleep(0.1)
+            for vk in self.WITH:
+                key(vk, 2)
+
+
+class ShutdownKey(SkipKey):
+    """The Career's last step, "Hold CTRL + SHIFT + E to complete shutdown procedure"."""
+    WITHOUT = "so the shutdown was not done"
+    KEY, WITH = 0x45, (0x11, 0x10)

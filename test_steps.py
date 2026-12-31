@@ -88,4 +88,10 @@ def sent_down(text, times=3, green=False, career=True):
 assert sent_down("Descend to 600m") == {"down"} and sent_down("Land on runway 34R") == {"down", "land"}
 assert not sent_down("Fly to CAMEL") and not sent_down("Descend to 600m", times=1) and not sent_down("Descend to 600m", green=True)
 assert not sent_down("Descend to 600m", career=False)
+
+# A bright sky behind the title leaves only "Mi i" of it, or nothing.
+for title, offer in (("Mi i", "Hold +@to skip to Taxi"), ("nn", "Hold ALT + N toskiptoTaxi"), ("Mission", "nn")):
+    got = panel([line(title, 78, 1558), line("Preflight", 112, 1527), line("Remove chocks", 154), line(offer, 298, 1527)])
+    assert got and got[0] == "Preflight" and got[1][0] == ("Remove chocks", False), (title, got)
+assert not panel([line("Takeoff", 500, 700), line("Remove chocks", 540, 700)])
 print("mission steps: all passed")

@@ -21,6 +21,9 @@ OTHER_KEY = re.compile(r"\b(ctrl|control|alt|shift|tab|gears?|(?:parking )?brake
 # Steps that send us down. "Hold ALT + N to skip to descent" is always there and is none of them.
 DOWN = re.compile(r"\W*(descend|start (?:the|your) descent|begin (?:the|your) descent|land|approach)\b", re.I)
 LAND = re.compile(r"\W*land\b", re.I)
+PHASE = re.compile(r"\W*(Preflight|Taxi|Take-?off|Climb|Cruise|Descent|Approach|Landing|Shutdown)\W*")
+SKIP = re.compile(r"skipto(taxi|takeoff|descent|shutdown)")
+SHUTDOWN = re.compile(r"complete\s*shut\s*down", re.I)
 
 
 def for_enter(text):
@@ -28,9 +31,23 @@ def for_enter(text):
     return bool(TELL.search(text) or ANSWER.search(text)) and not OTHER_KEY.search(text)
 
 
+def headless(lines):
+    """The panel's title when a bright sky behind it leaves only "Mi i" of it, or nothing: the phase just below it is
+    readable then. Believed only with a rest of the title above it or an offer to skip below it."""
+    for phase in lines:
+        if PHASE.fullmatch(phase["text"]) and not phase.get("radio"):
+            size = max(phase["h"], 8)
+            near = [l for l in lines if l is not phase and abs(l["x"] - phase["x"]) < 6 * size]
+            if any(0 < phase["y"] - l["y"] < 3 * size and re.match(r"\W*(?:[O@©]\s+)?Mi", l["text"]) for l in near) \
+                    or any(0 < l["y"] - phase["y"] < 25 * size and re.search(r"skip\s*to", l["text"], re.I) for l in near):
+                return dict(phase, text="Mission Steps", y=phase["y"] - 2 * size)
+    return None
+
+
 def panel(lines):
     """(phase, [(text, done)]) from the text lines on the screen, or None if the panel is not shown."""
     title = next((l for l in lines if re.fullmatch(r"\W*(?:[O@©]\s+)?Mission Steps?\W*", l["text"], re.I)), None)
+    title = title or headless(lines)
     if not title:
         return None
     size = max(title["h"], 8)
@@ -58,8 +75,13 @@ class Steps:
         self._shown = []        # what was said lately
         self._asked = {}        # step: (presses, when)
         self._seen = {}         # step: readings in a row that show it open
+        self._when = {}         # step: when it was last read as open
         self.pressed = -99.0    # when we last pressed Enter for one
         self._down = self._land = 0             # readings in a row that send us down, that have us land
+        self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
+        self._off = 0           # readings in a row with the last step, to shut everything down
+        self._open = False      # a step for Enter, or one that has us wait, is still open
+        self._open_since = None
 
     def _same(self, phase, words):
         """The key of a step. The screen reader mixes up its words now and then; that must not make it a new one."""
@@ -77,6 +99,25 @@ class Steps:
     def land(self):
         return self._land > 1
 
+    @property
+    def skip(self):
+        """"taxi", "takeoff", "descent" or "shutdown" if the panel offers to skip there, else None."""
+        return self._skip[0] if self._skip[1] > 1 else None
+
+    @property
+    def shutdown(self):
+        """The last step of the mission is open: hold CTRL + SHIFT + E."""
+        return self._off > 1
+
+    def waiting(self, now, patience=90.0):
+        """Something is still to be said or heard first. Not for ever."""
+        return self._open and now - self._open_since < patience
+
+    def stuck(self, now):
+        """Enter was pressed as often as makes sense, and the step is still open."""
+        return any(self._seen.get(key, 0) > 1 and tries >= self.TRIES and self.AGAIN < now - when < self.LATER and now - self._when.get(key, -99.0) < 6.0
+                   for key, (tries, when) in self._asked.items())
+
     def step(self, lines, now):
         """Call with every new reading of the screen."""
         found = panel(lines)
@@ -86,6 +127,14 @@ class Steps:
         still = [text for text, done in rows if not done]
         self._down = self._down + 1 if any(DOWN.match(text) for text in still) else 0
         self._land = self._land + 1 if any(LAND.match(text) for text in still) else 0
+        self._off = self._off + 1 if any(SHUTDOWN.search(text) for text in still) else 0
+        offer = SKIP.search(re.sub(r"[^a-z|]", "", "|".join([phase] + [text for text, _ in rows]).lower().replace("0", "o")))
+        offer = offer and offer[1]
+        self._skip = (offer, self._skip[1] + 1 if offer == self._skip[0] else 1)
+        waits = any(for_enter(text) or re.match(r"\W*wait\b", text, re.I) for text in still)
+        if waits and not self._open:
+            self._open_since = now
+        self._open = waits
         flat = str([phase] + [(text, done) for text, done in rows]).lower().translate(str.maketrans("01|", "oll"))
         flat = re.sub(r"[^a-z2-9]", "", flat)
         flat = re.sub(r"(hold)?a?l?t?c?(to)?skiptodescent", "", flat)        # always there, and its key is read anyhow
@@ -102,6 +151,7 @@ class Steps:
                 self._seen.pop(key, None)
                 continue
             self._seen[key] = self._seen.get(key, 0) + 1
+            self._when[key] = now
             tries, when = self._asked.get(key, (0, -99.0))
             if now - when > self.LATER:         # ATC may have said something new since: the same step, another answer
                 tries = 0

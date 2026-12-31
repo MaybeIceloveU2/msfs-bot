@@ -172,3 +172,31 @@ for is_career, flown in ((True, []), (False, [8000.0])):       # an altitude tha
     r.step(type("P", (), dict(phase="CIRCUIT", assign_altitude=lambda _, alt: got.append(alt)))(), 5.0)
     assert got == flown, (is_career, got)
 print("ok   in the Career we say nothing to ATC by ourselves")
+
+# After a skip in the Career the game placed "runway 01R" some 2 km beside the real one while we turned: keep to the route's.
+for is_career, flown in ((True, []), (False, ["01R"])):
+    r, got = Radio(Sim(), log=lambda *_: None), []
+    r.career = is_career
+    r.poll = lambda: dict(cleared_takeoff=0, cleared_landing=0, station="ZGBH", station_type="CTAF", frequency=122.9, altitude=0.0, alt=2030.0,
+                          landing_rw="01R", takeoff_rw="", towered=0, magvar=0.0, selected=1.0, rw_len=3189.0, rw_hdg=11.1, rw_x=3000.0,
+                          rw_y=-600.0, rw_z=2000.0, td_x=3000.0, td_y=-600.0, td_z=700.0, lat=21.55, lon=109.28)
+    r._work_window = r._answer = lambda *_: None
+    r.step(type("P", (), dict(phase="CIRCUIT", assign_runway=lambda _, runway, name: got.append(name)))(), 5.0)
+    assert got == flown, (is_career, got)
+print("ok   in the Career the route names the runway")
+
+# After "services terminated" the game's altitude wanders (1500, 2004, 1754 ft on the way to Don Mueang): nobody ordered it.
+def let_go(words):
+    said = [dict(text=words, x=100, y=100, r=600, h=20)]
+    r, got = Radio(Sim(), reader=type("R", (), dict(error=None, latest=(1, said, (1920, 1080))))(), log=lambda *_: None), []
+    v = dict(cleared_takeoff=0, cleared_landing=0, station="VTBD", station_type="TWR", frequency=118.1, altitude=0.0, alt=2000.0,
+             landing_rw="", takeoff_rw="", towered=1, magvar=0.0, callsign="ASXGS")
+    r.poll = lambda: dict(v)
+    r._work_window = r._answer = lambda *_: None
+    p = type("P", (), dict(phase="CIRCUIT", assign_altitude=lambda _, alt: got.append(alt)))()
+    for now, v["altitude"] in ((5.0, 0.0), (10.0, 1500.0), (20.0, 2004.0)):
+        r.step(p, now)
+    return got
+assert let_go("SURVANABHUMI XGS, ATC services terminated. Good day.") == []
+assert let_go("SURVANABHUMI XGS, traffic is a Boeing 737. Good day.") == [1500.0, 2004.0]
+print("ok   an altitude nobody ordered after ATC has let us go")

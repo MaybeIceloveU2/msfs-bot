@@ -9,6 +9,7 @@ from pilot import Controls, clamp, wrap
 
 TAXI, RUNWAY, PARKING, PATH = 1, 2, 3, 4        # the kinds of path an aircraft may use
 RAMPS = {2: "ramp", 3: "ramp", 4: "ramp"}       # parking for small, medium and large general aviation
+OTHER_RAMPS = {1, 5, 6, 7}      # unsized, cargo, military cargo, military combat: if planned, or where there is nothing else
 GATES = {8, 9, 10}      # at the terminal: small, medium, heavy
 LETTERS = {0: "", 1: "parking", 2: "north parking", 3: "north-east parking", 4: "east parking",
            5: "south-east parking", 6: "south parking", 7: "south-west parking", 8: "west parking",
@@ -167,12 +168,13 @@ def plan(ground, lat, lon, heading, span, things=(), only=None):
     clear = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things)
     usable = lambda a, b: not any(crosses(a, b, r) for r in others) and clear(a, b)
 
+    no_ramps = not any(s.kind in RAMPS or s.kind in GATES for s in ground.spots)
     ways, nodes, ends = {}, list(ground.nodes), {}      # ways: node -> [node or ("spot", n)]
     for kind, a, b in ground.paths:
         p = nodes[a]
         if kind == PARKING:
             s = ground.spots[b]
-            if (s.kind in RAMPS or s.kind in GATES and (only or is_big(half))) and only in (None, s.name) and roomy(ground, s, half):
+            if (s.kind in RAMPS or s.kind in GATES and (only or is_big(half)) or s.kind in OTHER_RAMPS and (only or no_ramps)) and only in (None, s.name) and roomy(ground, s, half):
                 end = stop_at(p, s, usable)
                 if end:
                     ways.setdefault(a, []).append(("spot", b))
@@ -266,19 +268,28 @@ def along(p, runway):
     return length / 2 + e * math.sin(h) + n * math.cos(h), e * math.cos(h) - n * math.sin(h)
 
 
+def back_to_the_start(p, before, runway, half):
+    """From p, where a taxiway from `before` meets the middle of the runway: back along one side of it, a half
+    circle at its start, and onto its middle pointing down it."""
+    x, y, heading, length, width = runway
+    r, h, (start, _) = min(13.0, width / 2 - 4.0), math.radians(heading), along(p, runway)
+    side, middle = 1 if along(before, runway)[1] > 0 else -1, r + 10.0
+    at = lambda far, right: (x + (far - length / 2) * math.sin(h) + right * math.cos(h),
+                             y + (far - length / 2) * math.cos(h) - right * math.sin(h))
+    arc = [at(middle - r * math.sin(math.radians(a)), side * r * math.cos(math.radians(a))) for a in range(0, 181, 20)]
+    return [at(start, side * r)] + arc + [at(middle + d, 0.0) for d in (35.0, 60.0)]
+
+
 def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
     """The way from here to a stand on the runway, pointing down it: [(x, y)]. Raises NoWay.
-    Enters no other runway, and prefers to have all of this one ahead.
+    Enters no other runway, and prefers to have all of this one ahead. If too little of it is ahead wherever
+    a taxiway leads to it, the way goes back along it and turns round at its start.
     anywhere: may also turn round where the map shows no taxiway or parking spot."""
     half = span / 2
     others = [r for r in ground.runways if math.dist(r[:2], runway[:2]) > 1.0]
     clear = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things)
     usable = lambda a, b: not any(crosses(a, b, r) for r in others) and clear(a, b)
     ways, goals = {}, {}
-    for n, p in enumerate(ground.nodes):
-        start, right = along(p, runway)
-        if abs(right) < 5.0 and -30.0 < start <= runway[3] - ground.enough:
-            goals[n] = max(0.0, start)
     nodes = list(ground.nodes)
     for kind, a, b in ground.paths:
         if kind in (TAXI, PATH) and usable(nodes[a], nodes[b]):
@@ -292,6 +303,16 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
                 ways.setdefault(before, []).append(here_on)
                 ways.setdefault(here_on, []).append(before)
                 before = here_on
+    for n, p in enumerate(ground.nodes):
+        start, right = along(p, runway)
+        if n in ways and abs(right) < 5.0 and -30.0 < start <= runway[3] - ground.enough:
+            goals[n] = max(0.0, start)
+    back = not goals and not is_big(half) and runway[4] >= 28.0 and runway[3] - 85.0 >= ground.enough
+    if back:
+        for n, p in enumerate(ground.nodes):
+            start, right = along(p, runway)
+            if n in ways and abs(right) < 5.0 and 60.0 < start < runway[3]:
+                goals[n] = start
     if not goals:
         raise NoWay("no taxiway leads to a good part of that runway")
 
@@ -321,6 +342,8 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
                 step = came[step]
             points.append(nodes[step[0]])
             points = starts[-1 - step[1]][2] + points[::-1]
+            if back:
+                return points[:-1] + back_to_the_start(points[-1], points[-2], runway, half)
             h, (start, right) = math.radians(runway[2]), along(points[-1], runway)
             middle = points[-1][0] - right * math.cos(h), points[-1][1] + right * math.sin(h)
             return points + [(middle[0] + d * math.sin(h), middle[1] + d * math.cos(h)) for d in (15.0, 50.0)]
@@ -328,7 +351,7 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
             continue
         best.add((n, before))
         if n in goals:
-            extra = turn_cost(way, runway[2])
+            extra = turn_cost(way, runway[2] + (180.0 if back else 0.0))
             if extra is not None:
                 heapq.heappush(queue, (cost + extra + 1.5 * goals[n], next(ticket), "there", (n, before), way))
             continue            # never along the runway

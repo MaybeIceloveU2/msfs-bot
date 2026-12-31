@@ -1,0 +1,394 @@
+"""The Career, played by its owner's rules: look after the aircraft and fill it up before every mission, skip everything
+but the take-off and the landing, and begin again as soon as a Mission Step stays open although Enter was pressed for it.
+
+fly.py --career uses this. All of it works on what the game's window shows; prices are in the game's own credits.
+"""
+import itertools
+import re
+import time
+
+import inputs
+import preflight
+from steps import VK_RETURN, Steps, panel
+
+VK_ESCAPE, VK_SPACE, VK_PAGE_UP, VK_R, VK_MINUS = 0x1B, 0x20, 0x21, 0x52, 0x6D
+RUNWAY_OUT, RUNWAY_IN = 850.0, 1100.0   # m that a mission's airports must have for the Vision Jet, at sea level
+LIKE = {"I": "IL", "1": "IL", "0": "O", "5": "S", "8": "B", "Q": "QO"}
+DEAR = 0.2              # of what a mission pays, for moving the aircraft to it
+RESTARTS = 3            # in one mission; more than that and something else is wrong
+
+
+class Trouble(Exception):
+    """The aircraft should not fly like this, and the bot cannot put it right."""
+
+
+class Failed(Exception):
+    """The game says that the mission has failed."""
+
+
+class Again(Exception):
+    """The game has put us somewhere else, or back to the start: take over anew from there."""
+
+
+class Round:
+    """What has happened in this mission so far. It outlives each taking over."""
+
+    def __init__(self, restarts=0):
+        self.restarts = restarts
+        self.skips = 0          # times we asked for the skip to the descent
+        self.skipped = False    # we are past it
+        self.landed = False     # from then on never Restart: the mission is as good as done
+        self.asked = -99.0
+        self.last = None
+
+    def watch(self, state, pilot, steps, skip, now, log=print):
+        """Call in the air with every state. Presses Skip once the climb is done; raises Again when the game has moved us."""
+        last, self.last = self.last, state
+        if last and self.skips and not self.skipped and _apart(last, state) > 1500.0 + 300.0 * max(0.0, state.t - last.t):
+            self.skipped = True
+            raise Again("the game has skipped to the descent")
+        if (self.skipped or steps.skip != "descent" or self.skips >= 3 or now - self.asked < 40.0 or steps.waiting(now) or state.on_ground
+                or state.agl < 1500 or state.ias < pilot.ac.approach + 10 or abs(state.bank) > 15 or pilot.phase not in ("CLIMB", "CIRCUIT", "CRUISE")):
+            return
+        if skip():
+            self.skips, self.asked = self.skips + 1, now
+            log("  bot: holding ALT+N to skip to the descent")
+
+
+def _apart(a, b):
+    from mission import distance
+    return distance(a.lat, a.lon, b.lat, b.lon)
+
+
+class Screen:
+    """The game's pages: read them, and press what is written on them."""
+
+    def __init__(self, reader, click, key, sleep=time.sleep):
+        self.reader, self.click, self.key, self.sleep = reader, click, key, sleep
+        self.lines, self.size = [], (1920, 1080)
+
+    def look(self, patience=20.0):
+        """Read the page as it is now, not as it was before the last press."""
+        seen, end = self.reader.latest[0] if self.reader.latest else 0, time.monotonic() + patience
+        while time.monotonic() < end:
+            if self.reader.latest and self.reader.latest[0] > seen + 1:
+                _, self.lines, self.size = self.reader.latest
+                return self.lines
+            self.sleep(0.1)
+        raise Trouble("the game's window cannot be read")
+
+    def spot(self, pattern, low=0.0):
+        """The middle of the text that is just this, or None. low: only from this part of the height downwards."""
+        for line in self.lines:
+            if re.fullmatch(r"\W*(?:" + pattern + r")\W*", line["text"], re.I) and line["y"] >= low * self.size[1]:
+                return (line["x"] + line["r"]) / 2, line["y"] + line["h"] / 2
+        return None
+
+    def press(self, pattern, low=0.0, wait=3.0):
+        """Click it and read the page that follows. False if it is not there."""
+        at = self.spot(pattern, low)
+        if not at or not self.click(*at):
+            return False
+        self.sleep(wait)
+        self.look()
+        return True
+
+    def between(self, left, right, top=0.0, bottom=1.0):
+        w, h = self.size
+        return [l for l in self.lines if left * w <= l["x"] < right * w and top * h <= l["y"] < bottom * h]
+
+
+def kilos(lines):
+    """The weights among these texts, from top to bottom: "/ 2,722 kg", also as "41 6 kg"."""
+    found = [re.fullmatch(r"\W*([\d ,.]*\d)\s*kg\W*", l["text"], re.I) for l in sorted(lines, key=lambda l: l["y"])]
+    return [int(re.sub(r"\D", "", m[1])) for m in found if m]
+
+
+def look_after(page, log=print):
+    """On the page of a mission we have accepted: maintenance, fuel, and then "Fly". False if that page is not shown."""
+    page.look()
+    if not page.spot("fly", 0.8) or not page.spot("m?anage aircraft"):
+        return False
+    needed = (kilos(page.between(0.8, 1.0, 0.7)) or [0])[0]
+    page.press("m?anage aircraft", wait=4.0)
+    _maintain(page, log)
+    _fill_up(page, needed, log)
+    page.key(VK_ESCAPE)
+    page.sleep(3.0)
+    page.look()
+    if not page.press("fly", 0.8, wait=10.0):
+        raise Trouble('the button "Fly" is not there any more')
+    log('pressed "Fly"')
+    return True
+
+
+def _condition(page):
+    """What is not good about the aircraft, and whether a check-up is due."""
+    head = page.spot("condition")
+    if not head:
+        raise Trouble("the maintenance page cannot be read")
+    words = [re.sub(r"[^a-z ]", "", l["text"].lower()).strip() for l in page.between(0.68, 0.8, (head[1] + 20) / page.size[1])]
+    left = next((re.search(r"\bin (\d+) ?(\w+)", l["text"], re.I) for l in page.lines if re.search(r"\bin \d+ ?\w+", l["text"], re.I)), None)
+    due = bool(left) and (left[2].lower().startswith("m") or left[2].lower().startswith("h") and int(left[1]) < 3)
+    return [w for w in words if w and w != "good"], due, len(words)
+
+
+def _maintain(page, log):
+    bad, due, seen = _condition(page)
+    if seen < 4:
+        raise Trouble("the maintenance page cannot be read")
+    if bad or due:
+        log("maintenance: " + (", ".join(bad) or "the check-up is due"))
+        page.press("delegated maintenance" if bad else "update check ?up")
+        page.press("pay")
+        page.sleep(3.0)
+        page.look()
+        bad, due, _ = _condition(page)
+        if bad:
+            raise Trouble("the aircraft needs maintenance that the bot could not order: " + ", ".join(bad))
+    log("maintenance: every part is good")
+
+
+def _fill_up(page, needed, log):
+    """Half as much again as the mission needs, as long as there is weight left for the passengers."""
+    if not page.press("f?uel and payload"):
+        raise Trouble("the fuel page is not there")
+
+    def tank():
+        fuel, mass = kilos(page.between(0.15, 0.4, 0.5, 0.7)), kilos(page.between(0.6, 0.8, 0.5, 0.7))
+        return fuel + mass if len(fuel) == len(mass) == 2 else None
+
+    now = tank()
+    if not now:
+        raise Trouble("the fuel page cannot be read")
+    have, full, mass, most = now
+    want = min(full, 1.5 * needed or full, have + most * 0.85 - mass)
+    if have < want and page.press("manage fuel"):
+        for _ in range(30):
+            page.key(VK_PAGE_UP)
+            page.look()
+            more = tank()
+            if more and more[0] >= want:
+                break
+        if page.press("refuel", 0.8) and not page.press("pay"):
+            raise Trouble("the fuel could not be paid")
+        now = tank() or now
+    log(f"fuel: {now[0]} of {full} kg, the mission needs {needed}")
+    if now[0] < needed:
+        raise Trouble(f"only {now[0]} kg of fuel for a mission that needs {needed}")
+
+
+def cut_scene(lines, size):
+    """The game shows a film; its only text is "Skip" in the lower left corner."""
+    return any(re.fullmatch(r"\W*(space)?\W*skip\W*", l["text"], re.I) and l["x"] < 0.15 * size[0] and l["y"] > 0.9 * size[1] for l in lines)
+
+
+def to_the_runway(sim, reader, click, key, skip, log=print, patience=300.0):
+    """From the walk around the aircraft to the line before the runway by the game's own skips, with Enter for the
+    steps on the way. True once there; False if a step stays open and no skip leads past it."""
+    steps, seen, acted, began, plain = Steps(lambda: key(VK_RETURN) or True, log), 0, -99.0, time.monotonic(), 0
+    phase, end, passed, passed_at = None, began + patience, 0, -99.0
+    while time.monotonic() < end:
+        sim.poll()
+        time.sleep(0.1)
+        now = time.monotonic()
+        if not reader.latest or reader.latest[0] == seen:
+            continue
+        seen, lines, size = reader.latest
+        steps.step(lines, now)
+        if steps.stuck(now):        # first past it by a skip, if there is one; Restart only if the game does not go on
+            if steps.skip in ("taxi", "takeoff") and passed < 2:
+                if now - passed_at > 20.0 and skip():
+                    passed, passed_at, acted = passed + 1, now, now + 4.0
+                    log(f"  bot: a step stays open; holding ALT+N to skip to the {steps.skip}")
+                continue
+            if now - passed_at > 20.0:
+                return False
+            continue
+        if now - acted < 9.0:
+            continue
+        button = preflight.find_button(lines, size)
+        if button or cut_scene(lines, size):
+            acted = now
+            if button:
+                click(*button)
+            else:
+                key(VK_SPACE)
+            continue
+        found = panel(lines)
+        if not found:
+            continue
+        if found[0] != phase:
+            phase, began, plain = found[0], now, 0
+        if steps.skip in ("taxi", "takeoff"):
+            plain = 0
+            if (not steps.waiting(now) or now - began > 90.0) and skip():
+                acted = now + 4.0
+                log(f"  bot: holding ALT+N to skip to the {steps.skip}")
+        elif not re.search("flight", phase, re.I):
+            plain += 1
+            if plain > 4:       # nothing to skip any more
+                return True
+    raise Trouble("the game does not get us to the runway")
+
+
+def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=25.0, patience=150.0):
+    """Clear of the runway: skip to the stand and shut the aircraft down, as the last Mission Steps want it. False if the
+    game does not offer that, and we have to drive there. steps: those of the flight; end: holds CTRL + SHIFT + E."""
+    began, seen, acted, tries, moved, ended = time.monotonic(), 0, -99.0, 0, False, False
+    while time.monotonic() - began < (patience if moved else offered):
+        sim.poll()
+        time.sleep(0.1)
+        now = time.monotonic()
+        if not ended:
+            still()
+        if not reader.latest or reader.latest[0] == seen:
+            continue
+        seen, lines, _ = reader.latest
+        steps.step(lines, now)
+        if ended and not steps.shutdown and panel(lines) or any(re.fullmatch(r"\W*(Mission Performances|Next)\W*", l["text"], re.I) for l in lines):
+            log("the mission is complete")
+            return True
+        if now - acted < 12.0 or tries >= 6:
+            continue
+        if steps.shutdown:
+            moved = True
+            if end():
+                acted, tries, ended = now, tries + 1, True
+                log("  bot: holding CTRL+SHIFT+E to shut everything down")
+        elif steps.skip == "shutdown" and (not steps.waiting(now, 12.0) or now - began > 15.0) and skip():      # "cancel IFR" may stay open for good
+            acted, tries, moved = now, tries + 1, True
+            log("  bot: holding ALT+N to skip to the shutdown")
+    return False
+
+
+def credits(text):
+    """"181,320 Cr." as a number, or None."""
+    found = re.search(r"(?<!\d)(\d{1,3}(?:\s?[,.]\s?\d{3})*)\s*cr\b", text, re.I)
+    return int(re.sub(r"\D", "", found[1])) if found else None
+
+
+def failed(latest):
+    """Why the mission has failed, if the game's page says so. latest: what the screen reader has read last."""
+    lines = latest[1] if latest else []
+    title = next((l for l in lines if re.fullmatch(r"\W*Mission Failed\W*", l["text"], re.I)), None)
+    return title and (next((l["text"] for l in sorted(lines, key=lambda l: l["y"]) if l["y"] > title["y"] + title["h"] / 2), "") or "no reason given")
+
+
+def at_headquarters(page):
+    page.look()
+    return bool(page.spot("missions", 0.5) and page.spot("certification", 0.5))
+
+
+def headquarters(page, log=print):
+    """Through the pages after a mission, back to the headquarters. Returns the credits we have."""
+    for _ in range(40):
+        if at_headquarters(page):
+            for line in page.between(0.6, 1.0, 0.0, 0.06):
+                if credits(line["text"]):
+                    return credits(line["text"])
+        elif not page.press("next|continue", 0.55, wait=4.0):
+            page.sleep(3.0)
+    raise Trouble("the game does not get back to the headquarters")
+
+
+def offers(page):
+    """The missions with the VIP sign in the opened list, the best paid first: [(credits, title, x, y)]."""
+    found = []
+    for line in page.between(0.0, 0.24, 0.29, 0.93):
+        if re.search(r"private\s*(transfer|charter)", line["text"], re.I):
+            pay = [credits(l["text"]) for l in page.between(0.08, 0.22) if 15 < l["y"] - line["y"] < 50 and credits(l["text"])]
+            if pay:
+                found.append((pay[0], line["text"], (line["x"] + line["r"]) / 2, line["y"] + line["h"] / 2))
+    return sorted(found, reverse=True)
+
+
+def why_not(page, airport, pay):
+    """The page of a mission: why our aircraft should not take it, or None. airport: SimConnect.airport."""
+    codes = [re.sub(r"[^A-Z0-9]", "", w) for l in sorted(page.between(0.0, 0.3, 0.6, 0.67), key=lambda l: l["x"]) for w in l["text"].split()]
+    codes = [c for c in codes if re.fullmatch(r"[A-Z][A-Z0-9]{3}", c)]
+    if len(codes) != 2:
+        return f"its airports cannot be read {codes}"
+    for code, enough in zip(codes, (RUNWAY_OUT, RUNWAY_IN)):
+        # the screen reader takes one letter for another: ZLUU was read as ZIUU
+        spelt = ["".join(c) for c in itertools.product(*(LIKE.get(c, c) for c in code))][:12]
+        there = next((a for a in map(airport, spelt + [code]) if a and a["runways"]), None)
+        if not there or not there["runways"]:
+            return f"the game knows no runway of {code}"
+        long = max(r["length"] for r in there["runways"])
+        if long < enough * (1.0 + there["alt"] / 3000.0):
+            return f"{code} has only {long:.0f} m of runway"
+    cost = next((credits(l["text"]) for l in page.lines if re.search("transfer cost", l["text"], re.I)), None)
+    if cost and cost > pay * DEAR:
+        return f"moving the aircraft there costs {cost:,} credits"
+    if not page.spot("accept mission", 0.9):
+        return "it cannot be accepted"
+    return None
+
+
+def next_mission(page, airport, aircraft="vision jet", log=print):
+    """From the headquarters to the page of an accepted mission with the VIP sign, with our aircraft on the spot."""
+    if not page.press("missions", 0.5, wait=15.0):
+        raise Trouble("the headquarters cannot be read")
+    refused = set()
+    for _ in range(12):
+        w, h = page.size
+        if not any(re.search(r"filters|\bcr\b", l["text"], re.I) for l in page.between(0.0, 0.24, 0.25, 0.93)):
+            page.click(449 * w / 1920, 258 * h / 1080)          # opens the list
+            page.sleep(4.0)
+            page.look()
+        best = next((o for o in offers(page) if o[1] not in refused), None)
+        if not best:                    # a wider map shows more of them
+            page.key(VK_MINUS)
+            page.sleep(6.0)
+            page.look()
+            continue
+        pay, title, x, y = best
+        page.click(x, y)
+        page.sleep(10.0)
+        page.look()
+        why = why_not(page, airport, pay)
+        if not why:
+            log(f"next mission: {title}, {pay:,} credits")
+            page.press("accept mission", 0.9, wait=12.0)
+            if page.spot("transfer closest aircraft"):
+                ours = [l for l in page.between(0.1, 0.37, 0.5, 0.85) if re.search(aircraft, l["text"], re.I)]
+                price = next((l for l in page.between(0.1, 0.37, 0.7, 0.85) if credits(l["text"])), None)
+                if not ours or not price or credits(price["text"]) > pay * DEAR:
+                    raise Trouble("the game offers to move another aircraft, or at another price")
+                log(f"moving the aircraft there for {credits(price['text']):,} credits")
+                page.click((price["x"] + price["r"]) / 2, price["y"] + price["h"] / 2)
+                page.sleep(10.0)
+                page.look()
+            if not page.spot("fly", 0.8) or not any(re.search(aircraft, l["text"], re.I) for l in page.between(0.75, 1.0, 0.0, 0.4)):
+                raise Trouble("the accepted mission does not show our aircraft")
+            return True
+        log(f"not {title}: {why}")
+        refused.add(title)
+        page.key(VK_ESCAPE)
+        page.sleep(6.0)
+        page.key(VK_R)          # the map now shows the middle of that route: back to where we are
+        page.sleep(5.0)
+        page.look()
+    raise Trouble("no mission here that our aircraft can fly")
+
+
+def restart(page, log=print):
+    """ESC, Restart, and yes. The game then loads the mission again."""
+    page.look()
+    if not page.spot("restart.*"):
+        page.key(VK_ESCAPE)
+        page.sleep(3.0)
+        page.look()
+    if not page.press("restart.*"):
+        raise Trouble("the game's menu offers no Restart")
+    page.press("yes|ok|confirm|restart")
+    log("the mission starts again")
+
+
+def press_key(vk):
+    """One key in the game, and wait until it was pressed. True if it was."""
+    key = inputs.GameKey(vk)
+    key()
+    key.wait()
+    return key.pressed > 0

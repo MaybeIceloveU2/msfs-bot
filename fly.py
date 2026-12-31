@@ -3,6 +3,7 @@
     python fly.py                       take off, fly a circuit, land on the same runway
                                         (from a parking spot: start the engine and taxi out first)
     python fly.py --mission             fly the route planned in the game, and land there
+    python fly.py --career              the same in the Career: checks and fuel first, only take-off and landing
     python fly.py --park                already landed: follow the game's blue arrows to parking
     python fly.py --dry-run             show the aircraft and the speeds; touch nothing
     python fly.py --waypoint 13.95,100.70 --waypoint 14.00,100.62 --cruise-alt 3000
@@ -11,6 +12,7 @@ While the bot flies, the keyboard and the stick do not reach the aircraft (--no-
 To take over: Ctrl+C in this window, or Ctrl+Alt+Q in the game.
 """
 import argparse
+import copy
 import csv
 import dataclasses
 import json
@@ -20,13 +22,14 @@ import re
 import sys
 import time
 
+import career
 import mission as game_plan
 import taxi
 from atc import ASK_OUT, ASK_PARKING, ASK_PATTERN, Radio, Runway, runway_from
 from autopilot import Autopilot
 import preflight
-from inputs import GameKey, KeyboardLock, RadioKey, click_game, in_or_out
-from jet import Jet, JetPilot
+from inputs import GameKey, KeyboardLock, RadioKey, ShutdownKey, SkipKey, click_game, in_or_out
+from jet import SMALL, Jet, JetPilot, SmallJet, SmallJetPilot
 from learn import Learner
 from pilot import Aircraft, Mission, Pilot, State, clamp, wrap
 from screen import Reader
@@ -95,12 +98,22 @@ AFTER_START = ([(f"ELECTRICAL_GENERATOR_{n}", 0.0) for n in (1, 2)] + [(f"PNEUMA
                + [(f"FUEL_PUMP_{end}_{n}", 0.0) for end in ("AFT", "FWD") for n in (1, 2)]
                + [("PNEUMATICS_L_PACK", 1.0), ("PNEUMATICS_R_PACK", 1.0), ("FLT_CONTROLS_PANEL_YAW_DAMPER", 0.0),
                   ("AFT_OVHD_L_IRS", 2.0), ("AFT_OVHD_R_IRS", 2.0)])
+# Levers of the Vision Jet: parking brake (1 is on; it hears no event for it), flaps (0, 1, 2), gear (1 is down).
+PARKING_LEVER, FLAP_LEVER, GEAR_LEVER = "SF50_HANDLING_PARKING_BRAKE", "SF50_HANDLING_FLAP_SELECTOR", "SF50_HANDLING_LANDING_GEAR_LEVER"
 LEARNED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "learned")      # one file per aircraft type
 LAST_RUNWAY = os.path.join("logs", "last-runway.json")      # where we took off, for --land
 
 
+AGAIN = -1      # one_flight: take over anew, the game has moved the aircraft
+LOST = -2          # one_flight: the mission has failed
+
+
 class Handover(Exception):
     """The bot must let go of the controls."""
+
+
+class Restarted(Handover):
+    """The simulation's clock went back."""
 
 
 class Surface:
@@ -146,7 +159,9 @@ class Cockpit:
     def __init__(self, sim, info, locked=False, autopilot=True):
         self.sim, self.info, self.locked = sim, info, locked
         self.data = sim.subscribe(STATE)
-        self.autopilot = Autopilot(sim, own_window=info.get("engine_type") == JET) if autopilot else None
+        self.jet = info["engine_type"] == JET
+        self.small = self.jet and info.get("max_weight", 1e9) < SMALL
+        self.autopilot = Autopilot(sim, own_window=self.jet and not self.small) if autopilot else None
         self.engines = max(1, int(info["engines"]))
         self.raw = {}
         self._sent = {}
@@ -154,7 +169,6 @@ class Cockpit:
         self._fight = 0.0
         self.elevator, self.aileron = Surface(), Surface()
         self.idle = 0.0         # lever position for idle, percent
-        self.jet = info["engine_type"] == JET
         self._spoilers, self._spoiler_time = "in", 0.0
         self._still = -9.0
         self._reversing = self._autobrake = False
@@ -169,7 +183,7 @@ class Cockpit:
                 raise Handover("the simulator closed")
             _, raw = self.sim.read(self.data)
             if raw and raw["t"] < self.raw.get("t", 0.0) - 1.0:
-                raise Handover("the flight was restarted")
+                raise Restarted("the flight was restarted")
             if raw and raw["t"] > self.raw.get("t", -1.0) + 0.015:
                 self.raw = raw
                 return State(t=raw["t"], lat=raw["lat"], lon=raw["lon"], alt=raw["alt"],
@@ -196,7 +210,7 @@ class Cockpit:
 
     def throttle(self, value, ground_idle=False):
         # Flight idle still pulls the Caravan along at 44 kt; on the ground the lever may go below it.
-        if self.jet and "ENGINE_THROTTLE_REVERSER_1" in self.sim.switches():     # the 737 obeys only its axis
+        if self.small or self.jet and "ENGINE_THROTTLE_REVERSER_1" in self.sim.switches():     # these obey only their axis
             for n in range(1, self.engines + 1):
                 self._axis(n, value)
             return
@@ -207,6 +221,8 @@ class Cockpit:
 
     def jet_levers(self, c):
         """Thrust or reverse, and the spoilers: armed they come up by themselves at touchdown; make sure of it."""
+        if self.small:          # it has neither, and its lever springs back unless it is moved by the axis
+            return self.throttle(c.throttle)
         back = c.reverse if self.raw["on_ground"] > 0.5 and c.throttle <= 0.0 else 0.0
         own = "ENGINE_THROTTLE_REVERSER_1" in self.sim.switches()       # the 737: only its own levers open the reversers
         if own and (back > 0.3) != self._reversing:
@@ -282,8 +298,11 @@ class Cockpit:
             self.throttle(c.throttle, c.ground_idle)
         else:
             for n in range(1, self.engines + 1):
+                if self.small:
+                    self._axis(n, c.lever / 100.0)
+                    continue
                 self._set(f"GENERAL ENG THROTTLE LEVER POSITION:{n}", "percent", c.lever, step=-1.0 if self.jet else 0.1)
-        if self.jet:        # the nosewheel is steered by the tiller; the pedals hardly turn it
+        if self.jet and not self.small:     # the nosewheel is steered by the tiller; the pedals hardly turn it
             tiller = c.rudder if c.lever is not None else 0.0
             old, when = self._sent.get("tiller", (None, 0.0))
             now = time.monotonic()
@@ -293,14 +312,19 @@ class Cockpit:
         self.brakes(c.brake)
         self.lean(state.alt)
         if c.trim and not auto:
-            self.sim.event("ELEV_TRIM_UP" if c.trim > 0 else "ELEV_TRIM_DN")
+            for _ in range(4 if self.small else 1):     # one click is only 0.03 degrees in the Vision Jet
+                self.sim.event("ELEV_TRIM_UP" if c.trim > 0 else "ELEV_TRIM_DN")
         now = time.monotonic()
         flaps = round(self.raw["flaps"])
         if flaps != c.flaps and now - self._flap_time > 1.0:
             self.sim.event("FLAPS_INCR" if c.flaps > flaps else "FLAPS_DECR")
+            if self.small:
+                self.sim.set_switch(FLAP_LEVER, float(c.flaps))
             self._flap_time = now
         if self.info["retractable"] and (self.raw["gear"] > 0.5) != c.gear_down and now - self._gear_time > 1.0:
             self.sim.event("GEAR_DOWN" if c.gear_down else "GEAR_UP")
+            if self.small:
+                self.sim.set_switch(GEAR_LEVER, float(c.gear_down))
             self._gear_time = now
         return auto
 
@@ -336,17 +360,22 @@ class Cockpit:
         now = time.monotonic()
         if now - self._still > 1.0:
             self._still = now
-            self.sim.event("PARKING_BRAKE_SET", 1)
+            self.parking_brake(1)
             self.throttle(0.0, ground_idle=True)
+
+    def parking_brake(self, on):
+        self.sim.event("PARKING_BRAKE_SET", on)
+        if self.small:
+            self.sim.set_switch(PARKING_LEVER, float(on))
 
     def release_brake(self):
         if self.raw["parking"] > 0.5:
-            self.sim.event("PARKING_BRAKE_SET", 0)
+            self.parking_brake(0)
 
     def prepare(self, on_ground):
         if self.raw["autopilot"] > 0.5 and (on_ground or not self.autopilot):
             self.sim.event("AUTOPILOT_OFF")
-        if not self.jet:        # without it the airspeed freezes in the first cloud
+        if not self.jet or self.small:      # without it the airspeed freezes in the first cloud
             self.sim.event("PITOT_HEAT_ON")
         for n in range(1, self.engines + 1):
             self.sim.set(f"GENERAL ENG PROPELLER LEVER POSITION:{n}", "percent", 100.0)
@@ -369,7 +398,7 @@ class Cockpit:
     def start_up(self, patience=150.0):
         """Parked with a cold engine: brake on, start, and wait until it runs steadily."""
         print("starting the engine")
-        self.sim.event("PARKING_BRAKE_SET", 1)
+        self.parking_brake(1)
         if self.jet:
             return self.start_jet()
         turbine = self.info["engine_type"] == TURBOPROP
@@ -490,7 +519,7 @@ class Cockpit:
             end = time.monotonic() + 5.0
             while time.monotonic() < end:
                 self.sample(1.0)
-        self.sim.event("PARKING_BRAKE_SET", 0)
+        self.parking_brake(0)
         self.sim.event("TOGGLE_PUSHBACK")
         try:
             while True:
@@ -527,7 +556,7 @@ class Cockpit:
                         if not no_tug:
                             self.sim.event("TOGGLE_PUSHBACK")
                         if no_tug or back < 1.0:
-                            self.sim.event("PARKING_BRAKE_SET", 1)
+                            self.parking_brake(1)
                 elif (still > 2.0 and tug > 2.5) or now - stopping > 20.0:
                     break
         except BaseException:
@@ -535,7 +564,7 @@ class Cockpit:
                 self.sim.event("TOGGLE_PUSHBACK")
             raise
         finally:
-            self.sim.event("PARKING_BRAKE_SET", 1)
+            self.parking_brake(1)
             if self.jet:
                 self.reversers(0.0)
                 self.brakes(0.0)
@@ -545,7 +574,7 @@ class Cockpit:
     def shut_down(self, patience=10.0):
         """Parked: brake on, then the engine off. True if it really stopped burning."""
         self.throttle(0.0, ground_idle=True)
-        self.sim.event("PARKING_BRAKE_SET", 1)
+        self.parking_brake(1)
         burning = self.sim.subscribe({f"burning{n}": (f"GENERAL ENG COMBUSTION:{n}", "bool") for n in range(1, self.engines + 1)})
         self.sim.event("ENGINE_AUTO_SHUTDOWN")
         begin, cut = time.monotonic(), False
@@ -579,7 +608,7 @@ class Cockpit:
                 self.brakes(0.6)
             else:
                 self.brakes(0.0)
-                self.sim.event("PARKING_BRAKE_SET", 1)      # or the idling propeller drags it away
+                self.parking_brake(1)      # or the idling propeller drags it away
         elif self.raw["agl"] > 100 and self.raw["throttle"] < 60:
             self.throttle(0.6)      # do not hand over an aircraft that is gliding down with the power off
 
@@ -590,6 +619,11 @@ def arguments():
     p.add_argument("--waypoint", action="append", default=[], metavar="LAT,LON", help="fly over this point (repeatable)")
     p.add_argument("--mission", action="store_true",
                    help="fly the route planned in the game and land at its destination (also from the air)")
+    p.add_argument("--career", action="store_true",
+                   help="--mission by the rules for the Career: maintenance and fuel first, skip all but take-off and landing, "
+                        "Restart when a Mission Step stays open")
+    p.add_argument("--until", type=int, metavar="CREDITS",
+                   help="with --career: after a mission take the next one with the VIP sign, until the game shows this many credits")
     p.add_argument("--land", action="store_true",
                    help="started in the air: go back to the runway of the last take-off and land")
     p.add_argument("--park", action="store_true", help="on the ground: no flight, only drive to parking")
@@ -621,6 +655,7 @@ def arguments():
     p.add_argument("--no-learning", action="store_true", help="do not learn from this flight, nor use what was learnt")
     p.add_argument("--force", action="store_true", help="fly even if the aircraft type is not supported or the runway is too short to land on")
     a = p.parse_args()
+    a.mission = a.mission or a.career and not a.park
     try:
         a.waypoint = [tuple(float(v) for v in w.split(",")) for w in a.waypoint]
         a.safe_until = a.safe_until and tuple(float(v) for v in a.safe_until.split(","))
@@ -663,7 +698,89 @@ def objections(info, args):
 
 
 def main():
-    args = arguments()
+    asked, career_round, lost = arguments(), career.Round(), 0
+    if asked.career and asked.until:
+        code = go_on(asked.until, only_there=True)
+        if code != AGAIN:
+            return code
+    while True:         # each time around, the game has put the aircraft somewhere else
+        if asked.career and asked.park:         # landed already: only the rest of this mission
+            career_round.landed = career_round.skipped = True
+        code = one_flight(copy.copy(asked), career_round)
+        if asked.career and asked.park:
+            asked.park, asked.mission = False, True
+        lost = lost + 1 if code == LOST else 0 if code == 0 else lost
+        if code in (0, LOST) and lost < 3 and asked.career and asked.until:
+            code, career_round = go_on(asked.until), career.Round()
+        if code != AGAIN:
+            return code
+
+
+def go_on(until, only_there=False):
+    """After a mission, or in the headquarters: take the next one. AGAIN if there is one to fly, 0 if we have enough credits.
+    only_there: do nothing unless the headquarters are shown now; we may be in a mission already."""
+    try:
+        sim = SimConnect()
+    except SimConnectError as e:
+        print("error:", e)
+        return 2
+    reader = Reader(every=0.6)
+    page = career.Screen(reader, click_game, career.press_key)
+    try:
+        if only_there and not career.at_headquarters(page) and not page.spot("next", 0.5):
+            return AGAIN
+        have = career.headquarters(page)
+        print(f"credits: {have:,} of {until:,}")
+        if have >= until:
+            return 0
+        career.next_mission(page, sim.airport)
+        return AGAIN
+    except career.Trouble as e:
+        print("no next mission:", e)
+        return 1
+    finally:
+        reader.close()
+        sim.close()
+
+
+def begin_career(sim, career_round):
+    """The Career on the ground: the mission's page, the walk around, the taxi. True if we may go on and fly."""
+    if (preflight.one_look(sim, {"air": ("SIM ON GROUND", "bool")}) or {}).get("air", 1) < 0.5 or career_round.skipped:
+        return True
+    reader = Reader(every=0.6)
+    page = career.Screen(reader, click_game, career.press_key)
+    try:
+        if career.look_after(page):
+            time.sleep(10.0)
+        skip = SkipKey()
+        if not career.to_the_runway(sim, reader, click_game, career.press_key, skip):
+            start_again(page, career_round)
+        skip.wait()
+        return True
+    finally:
+        reader.close()
+
+
+def start_again(page, career_round):
+    """A step stays open although Enter was pressed: Restart. Raises career.Again."""
+    if career_round.restarts >= career.RESTARTS:
+        raise Handover("a Mission Step still stays open after several restarts")
+    career.restart(page)
+    career_round.__init__(career_round.restarts + 1)
+    time.sleep(10.0)
+    raise career.Again("a Mission Step stayed open: the mission begins again")
+
+
+def mind_the_steps(radio, career_round, flying=False):
+    """A step that stays open although Enter was pressed: Restart, but only on the ground before the take-off. In the
+    air, on the way to VVGL, that ended the mission: "You landed in the wrong place". There we keep on pressing."""
+    if radio.steps:
+        radio.steps.LATER = 30.0 if career_round and flying else Steps.LATER
+    if career_round and not flying and not career_round.skipped and not career_round.landed and radio.steps and radio.steps.skip != "shutdown" and radio.steps.stuck(time.monotonic()):
+        start_again(career.Screen(radio.reader, click_game, career.press_key), career_round)
+
+
+def one_flight(args, career_round):
     try:
         sim = SimConnect()
     except SimConnectError as e:
@@ -673,23 +790,28 @@ def main():
     code = 1
     try:
         print("connected to", sim.app)
+        if args.career and not args.dry_run and not begin_career(sim, career_round):
+            return 1
         if not args.dry_run and not preflight.get_in(sim, Reader, click_game, in_or_out):
             return 1
         info = read_info(sim)
-        jet = info["engine_type"] == JET
+        if info["on_ground"] and not info["on_runway"] and last_runway(info["lat"], info["lon"], info["hdg"]):
+            info["on_runway"] = 1.0         # at Don Mueang the game said no in the middle of 03L
+        jet, small = info["engine_type"] == JET, False
         own = dict(vs0=info["vs0"], vs1=info["vs1"], rotate=args.rotate, climb=args.climb, approach=args.approach,
                    flap_notches=min(int(info["notches"]), args.landing_flaps or 99), pitch_gain=args.pitch_gain, roll_gain=args.roll_gain)
         if info["engine_type"] == PISTON and info["weight"] < 1500 and info["vs1"] < 60:
             sim.enough_runway = 550.0       # a light Cessna is off the ground after some 250 m
             own["calm"] = 0.4               # and answers the elevator six times as fast as a Caravan
         if jet:
-            aircraft = Jet(weight=info["weight"], max_weight=info["max_weight"], **own)
-            args.stay = True        # it cannot taxi to a gate yet
+            small = info["max_weight"] < SMALL
+            aircraft = (SmallJet if small else Jet)(weight=info["weight"], max_weight=info["max_weight"], **own)
+            args.stay = not (small and args.career)     # the big one cannot taxi to a gate yet
         else:
             aircraft = Aircraft(turboprop=info["engine_type"] == TURBOPROP, **own)
         chosen = args.pattern_height > 0
-        args.pattern_height = args.pattern_height or (3000.0 if jet else 1000.0)
-        args.aim = args.aim or (400.0 if jet else 200.0)
+        args.pattern_height = args.pattern_height or (1000.0 if not jet else 1500.0 if small else 3000.0)
+        args.aim = args.aim or (400.0 if jet and not small else 200.0)
         print(f"{info['title']}: rotate {aircraft.rotate:.0f}, climb {aircraft.climb:.0f}, "
               f"circuit {aircraft.pattern:.0f}, approach {aircraft.approach:.0f} kt")
         hard, soft = objections(info, args)
@@ -702,7 +824,7 @@ def main():
         if args.park and not info["on_ground"]:
             print("cannot fly: --park is for an aircraft on the ground")
             return 1
-        mission = Mission(near=args.near and not jet, pattern_height=args.pattern_height, firm_circuit=chosen, any_length=args.force, aim=args.aim, right_pattern=args.right,
+        mission = Mission(near=args.near and (small or not jet), pattern_height=args.pattern_height, firm_circuit=chosen, any_length=args.force, aim=args.aim, right_pattern=args.right,
                           waypoints=args.waypoint, cruise_alt=args.cruise_alt, safe_alt=args.safe_alt,
                           safe_until=args.safe_until or ())
         if args.mission:
@@ -721,7 +843,7 @@ def main():
             mission.waypoints = mission.waypoints or plan.points
             mission.land, mission.ifr, mission.survey = True, plan.ifr, plan.survey
             mission.wait_for_atc, mission.wait_to_land = args.wait_for_atc, args.wait_to_land
-            mission.gps = not jet and (args.on_route or not args.waypoint)     # the 737's own computer has a route of its own
+            mission.gps = (small or not jet) and (args.on_route or not args.waypoint)     # the 737's own computer has a route of its own
             print(f"mission: {plan.departure} to {plan.destination} runway {name}, {len(mission.waypoints)} points between, "
                   f"{game_plan.distance(info['lat'], info['lon'], mission.destination.lat, mission.destination.lon) / 1000:.0f} km")
         elif args.land and not info["on_ground"]:
@@ -734,7 +856,7 @@ def main():
             if abs(mission.runway.lat - info["lat"]) > 0.3 or abs(mission.runway.lon - info["lon"]) > 0.3:
                 print("cannot fly: the runway of the last take-off is more than about 30 km away")
                 return 1
-        pilot = (JetPilot if jet else Pilot)(aircraft, mission)
+        pilot = (SmallJetPilot if small else JetPilot if jet else Pilot)(aircraft, mission)
         goal = mission.destination or mission.runway
         why = goal and pilot.why_not(goal)
         if why:
@@ -766,7 +888,21 @@ def main():
         if not args.no_learning:
             learner = Learner(info["title"], pilot, LEARNED)
         code = fly(sim, cockpit, pilot, radio, lock, talk=not args.no_atc,
-                   park=not args.stay, only_park=args.park, learner=learner)
+                   park=not args.stay, only_park=args.park, learner=learner, career_round=career_round if args.career else None)
+    except career.Again as e:
+        print(e)
+        code = AGAIN
+    except career.Failed as e:
+        print(f"the mission has failed: {e}")
+        code = LOST
+    except career.Trouble as e:
+        print("cannot fly:", e)
+    except Restarted as e:
+        if career_round.skips and not career_round.skipped:     # the clock may start anew behind the skip
+            career_round.skipped, code = True, AGAIN
+            print("the game has skipped to the descent")
+        else:
+            print(f"\nYOU HAVE CONTROL: {e}")
     except Handover as e:
         print(f"\nYOU HAVE CONTROL: {e}")
     except KeyboardInterrupt:
@@ -779,7 +915,7 @@ def main():
         if reader:
             reader.close()
         try:
-            if cockpit and not sim.quit:
+            if cockpit and not sim.quit and code != AGAIN:
                 cockpit.let_go()
         except SimConnectError:
             pass
@@ -789,6 +925,28 @@ def main():
             print("simulator complaint:", text)
         sim.close()
     return code
+
+
+def remember(runway):
+    """For --land, and for a take-off from where a landing ended."""
+    os.makedirs("logs", exist_ok=True)
+    with open(LAST_RUNWAY, "w") as f:
+        json.dump(dataclasses.asdict(runway), f)
+
+
+def last_runway(lat, lon, hdg):
+    """(runway, m along it, m right of its centreline) if we stand on the runway we used last, looking along it; else None."""
+    try:
+        with open(LAST_RUNWAY) as f:
+            runway = Runway(**json.load(f))
+    except (OSError, ValueError, TypeError):
+        return None
+    a, k = math.radians(runway.heading), 111320 * math.cos(math.radians(runway.lat))
+    n, e = (lat - runway.lat) * 111132, (lon - runway.lon) * k
+    along, right = n * math.cos(a) + e * math.sin(a), e * math.cos(a) - n * math.sin(a)
+    if abs(right) < 20 and -50 < along < runway.length and abs(wrap(runway.heading - hdg)) < 20:
+        return runway, along, right
+    return None
 
 
 def find_runway(radio, state):
@@ -801,21 +959,13 @@ def find_runway(radio, state):
     if runway and abs(v["rw_x"]) < v["rw_width"] and abs(wrap(runway.heading - state.hdg)) < 20:
         print(f"runway {v['takeoff_rw']}, {v['rw_hdg']:.1f} true, {v['rw_len']:.0f} m; "
               f"we are {v['rw_x']:+.1f} m from its centreline")
-        os.makedirs("logs", exist_ok=True)
-        with open(LAST_RUNWAY, "w") as f:
-            json.dump(dataclasses.asdict(runway), f)
+        remember(runway)
         return runway
-    try:        # after a landing the game no longer names the runway we stand on; it may be the one of the last take-off
-        with open(LAST_RUNWAY) as f:
-            runway = Runway(**json.load(f))
-        a, k = math.radians(runway.heading), 111320 * math.cos(math.radians(runway.lat))
-        n, e = (state.lat - runway.lat) * 111132, (state.lon - runway.lon) * k
-        along, right = n * math.cos(a) + e * math.sin(a), e * math.cos(a) - n * math.sin(a)
-        if abs(right) < 20 and -50 < along < runway.length - 1000 and abs(wrap(runway.heading - state.hdg)) < 20:
-            print(f"still on the runway of the last take-off, {runway.length:.0f} m; we are {along:.0f} m along it and {right:+.1f} m from its centreline")
-            return runway
-    except (OSError, ValueError, TypeError):
-        pass
+    last = last_runway(state.lat, state.lon, state.hdg)     # after a landing the game no longer names the runway we stand on
+    if last and last[1] < last[0].length - 1000:
+        runway, along, right = last
+        print(f"still on the runway we used last, {runway.length:.0f} m; we are {along:.0f} m along it and {right:+.1f} m from its centreline")
+        return runway
     print("warning: the game names no runway here; using the aircraft's own heading as the runway")
     return None
 
@@ -844,7 +994,7 @@ def can_come_back(pilot):
             raise Handover(f"not taking off: {why}. --force flies anyway")
 
 
-def wait_for_clearance(sim, radio, pilot, lock):
+def wait_for_clearance(sim, radio, pilot, lock, career_round=None):
     said = False
     while not radio.may_take_off():
         if not said:
@@ -854,6 +1004,7 @@ def wait_for_clearance(sim, radio, pilot, lock):
             raise Handover("Ctrl+Alt+Q")
         sim.poll()
         radio.step(pilot, time.monotonic())
+        mind_the_steps(radio, career_round)
         time.sleep(0.1)
 
 
@@ -1093,13 +1244,13 @@ def taxi_out(sim, cockpit, pilot, radio, lock, talk, state):
     return driver
 
 
-def next_step_out(sim, cockpit, pilot, radio, lock, talk, state, done):
+def next_step_out(sim, cockpit, pilot, radio, lock, talk, state, done, career_round=None):
     """After the drive `done`: at the hold line, get cleared and line up; lined up, let the pilot take off."""
-    sim.event("PARKING_BRAKE_SET", 1)
+    cockpit.parking_brake(1)
     if done.spot.kind == taxi.HOLD and done.result == taxi.ARRIVED[taxi.HOLD]:
         radio.taxiing = False
         if talk:
-            wait_for_clearance(sim, radio, pilot, lock)
+            wait_for_clearance(sim, radio, pilot, lock, career_round)
         sim.look_around(5000)
         things = taxi.things_around(done.ground, sim.around, state.lat, state.lon)
         try:
@@ -1119,11 +1270,11 @@ def next_step_out(sim, cockpit, pilot, radio, lock, talk, state, done):
     else:
         print("staying here:", done.result)
         return None
-    sim.event("PARKING_BRAKE_SET", 0)
+    cockpit.parking_brake(0)
     return driver
 
 
-def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=False, learner=None):
+def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=False, learner=None, career_round=None):
     state = cockpit.sample(10)
     if state is None:
         raise Handover("the simulator is paused")
@@ -1147,14 +1298,16 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             can_come_back(pilot)
             cockpit.control_check()
     else:       # take over the power where it is
+        if career_round and career_round.skipped and pilot.m.cruise_alt:      # from here on only down
+            pilot.m.cruise_alt = min(pilot.m.cruise_alt, 100.0 * round(state.alt / 100.0))
         pilot.take_over(cockpit.power())
     os.makedirs("logs", exist_ok=True)
-    path = os.path.join("logs", time.strftime("flight-%Y%m%d-%H%M%S.csv"))
+    path, skip = os.path.join("logs", time.strftime("flight-%Y%m%d-%H%M%S.csv")), SkipKey()
     if talk:
         radio.notes = open(path[:-4] + "-radio.txt", "w", encoding="utf-8")
     if state.on_ground and not only_park and not out_first:
         if talk:
-            wait_for_clearance(sim, radio, pilot, lock)
+            wait_for_clearance(sim, radio, pilot, lock, career_round)
         cockpit.release_brake()
         state = cockpit.sample() or state
     print("bot has control; log in", path)
@@ -1174,6 +1327,10 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             if driver is None or driver.result:
                 if driver:
                     print("drive over:" if driver is not pilot else "flight over:", driver.result)
+                    if career_round and driver is pilot and driver.result == "landed and stopped":
+                        career_round.landed = True
+                    if driver is pilot and driver.result == "landed and stopped" and pilot.m.destination:
+                        remember(pilot.m.destination)
                     if learner and driver is pilot and driver.result == "landed and stopped":
                         learner.finish(getattr(pilot, "touchdown", None))
                         learner = None
@@ -1193,13 +1350,17 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                     state = last
                     continue
                 if out_first:
-                    driver = next_step_out(sim, cockpit, pilot, radio, lock, talk, state, driver)
+                    driver = next_step_out(sim, cockpit, pilot, radio, lock, talk, state, driver, career_round)
                     if driver is None:
                         return 1
                     out_first, last = driver is not pilot, cockpit.sample() or state
                     state = last
                     continue
-                left = driver not in (None, pilot) and driver.result == "clear of the runway"
+                left = (driver not in (None, pilot) and driver.result == "clear of the runway"
+                        or driver is None and career_round and only_park and not cockpit.info.get("on_runway", 1))
+                if left and career_round and talk and radio.steps and radio.reader:
+                    if career.to_the_end(sim, radio.reader, radio.steps, skip, ShutdownKey(), cockpit.hold_still):
+                        return 0
                 if not left and (driver not in (None, pilot) or (driver and not (park and driver.result == "landed and stopped"))):
                     break
                 radio.arrived = True
@@ -1236,6 +1397,10 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 pilot.follow_through(cockpit.raw["elevator"], cockpit.raw["aileron"])
             if talk:
                 radio.step(pilot, time.monotonic())
+            if career_round and talk:
+                if driver is pilot:
+                    career_round.watch(state, pilot, radio.steps, skip, time.monotonic())
+                mind_the_steps(radio, career_round, flying=not state.on_ground)
             if lock and lock.wants_out:
                 raise Handover("Ctrl+Alt+Q")
             if not driver.on_autopilot:
@@ -1260,6 +1425,8 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             last = state
             fresh = cockpit.sample()
             while fresh is None:            # paused: wait, holding everything
+                if career_round and radio.reader and career.failed(radio.reader.latest):
+                    raise career.Failed(career.failed(radio.reader.latest))
                 fresh = cockpit.sample()
             state = fresh
     return 0

@@ -1,6 +1,7 @@
 """Checks for the drive to parking: the way over the map, and the driving itself. Needs no game."""
 import math
 import sys
+from dataclasses import replace
 
 import taxi
 from pilot import State, clamp
@@ -190,6 +191,15 @@ def main():
     print("ok   the drive to parking")
 
 
+def test_military():
+    """ZLUU: every stand there is of the kind "military combat", and one of them is where the game wants us."""
+    g = airport()
+    g.spots[:] = [replace(s, kind=7, radius=2 if s.kind in taxi.GATES else s.radius) for s in g.spots]
+    way, spot = taxi.plan(g, *g.latlon((0.0, 500.0)), 0.0, 15.9)
+    assert spot.name in "ABC" and taxi.plan(g, *g.latlon((0.0, 500.0)), 0.0, 15.9, only="B")[1].name == "B"
+    print("ok   a military airport -> its stands will do")
+
+
 def test_planned_spot():
     saved = "[Departure]\nICAO=RJFU\nGateName=PARKING\nGateNumber=2\n\n[Arrival]\nICAO=RJFS\nGateName=PARKING\nGateNumber=5\nGateSuffix=NONE\n\n[Panels]\nGateNumber=9\n"
     assert taxi.planned_spot(saved, "RJFS") == "parking 5" and taxi.planned_spot(saved, "RJFU") is None
@@ -329,7 +339,35 @@ def test_kasaoka():
     return ok
 
 
+def test_pho_chau():
+    """The only taxiway meets the 1029 m runway 326 m from its start: back along it, and turn round there."""
+    nodes = [(59.3, 510.1), (22.4, 183.9), (-57.8, -510.3), (49.5, 180.8), (91.4, 170.9), (91.4, 154.6), (86.9, 133.1)]
+    paths = [(4, 3, 1), (4, 4, 3), (4, 5, 4), (4, 6, 5), (2, 1, 0), (2, 2, 1)]
+    runway = (0.0, 0.0, 186.58, 1028.75, 28.57)
+    g, ok = taxi.Ground(LAT, LON, nodes, paths, [], [runway], [3]), True
+    for turn, span in ((15.0, 11.7), (5.3, 11.7), (5.3, 15.9)):
+        car, widest = Car(55.4, 180.0, 283.5, turn), 0.0
+        way = taxi.way_out(g, (car.x, car.y), car.hdg, span, runway)
+        t = taxi.Taxi(g, way, taxi.Spot(*way[-1], taxi.LINEUP, 0.0, 0.0, "the runway"), span, log=lambda text: None)
+        while not t.result and car.t < 400:
+            c = t.update(car.state())
+            for _ in range(4):
+                car.step(c, 1 / 120)
+            far, right = taxi.along((car.x, car.y), runway)
+            widest = max(widest, abs(right) if far < 300 else 0.0, -far)
+        far, right = taxi.along((car.x, car.y), runway)
+        aside = (car.hdg - runway[2] + 180) % 360 - 180
+        good = t.result == taxi.ARRIVED[taxi.LINEUP] and far < 100 and abs(right) < 1.5 and abs(aside) < 3 and widest < 12.3
+        ok = ok and good
+        print("ok  " if good else "FAIL", f"back along the runway, {turn} degrees/m: {t.result}, {far:.0f} m along, {right:+.1f} m beside the middle, "
+              f"{aside:+.1f} degrees, at most {widest:.1f} m from the middle on the way, {car.t:.0f} s")
+    return ok
+
+
 if __name__ == "__main__":
+    test_military()
+    if not test_pho_chau():
+        sys.exit(1)
     if not test_kasaoka():
         sys.exit(1)
     if not test_tractor():

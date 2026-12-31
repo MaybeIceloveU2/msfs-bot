@@ -1,0 +1,60 @@
+# Test status
+
+Last updated: 2026-12-31. **PASS** = did what it should. **PARTIAL** = got there, but with help or with a known flaw. **FAIL** = did not. **NOT TRIED** = only written or only simulated.
+
+## 1. Automated suites (no game needed)
+
+Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and passed.
+
+| Suite | What it checks | Cases printed | Result |
+|---|---|---|---|
+| `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls | 28 | PASS |
+| `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach | 32 | PASS (1) |
+| `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
+| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, military stands | 10 | PASS |
+| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short | 10 | PASS |
+| `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
+| `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
+| `test_mission.py` | Reading the game's flight plan | 2 | PASS |
+| `test_learn.py` | Learning how an aircraft answers its controls | 1 | PASS |
+| `test_steps.py` | Reading the Mission Steps panel, also when its title cannot be read | - | PASS |
+| `test_career.py` | Hangar, fuel, skips, Restart, choosing the next VIP mission, "Mission Failed" | - | PASS |
+
+(1) The case "small jet, much drag" passes on its speed, but touches down at -581 ft/min, which is too hard.
+
+## 2. Flights in the game (Microsoft Flight Simulator 2024)
+
+| Date | Aircraft | Flight | Mode | Touchdown | Result | Notes |
+|---|---|---|---|---|---|---|
+| 12-29 | Cessna 208B | RJFM - RJFO | Free Flight | -109 ft/min, 0.7 m off | PARTIAL | Parked, engine off. Restarted three times after landing |
+| 12-29 | Cessna 208B | RJFU - RJFS | Free Flight | -124 ft/min, 0.5 m off | PARTIAL | Parked. Engine start and one ATC call by hand |
+| 12-29 | Cessna 208B | RJFK - RJOA (IFR) | Free Flight | -105 ft/min, 0.0 m off | PARTIAL | Parked. Some radio changes by hand |
+| 12-29 | Boeing 737 Max 8 | KLAX - KSEZ | Free Flight | -79 ft/min, 0.7 m off | PARTIAL | Stopped at the very end of a 1,558 m runway |
+| 12-29 | Boeing 737 Max 8 | KSFO - KLAX | Career | -208 ft/min, 0.4 m off | FAIL | Landed and parked, but the mission never completed |
+| 12-30 | Cessna 172 | RJKS - RJNH | Career | by the user | FAIL | Two go-arounds, then the user landed. Mission not completed |
+| 12-30 | Cessna 172 | RJTT circuit | Free Flight | -255 ft/min, 4.2 m off | PARTIAL | A firm landing. Parked, engine off |
+| 12-30 | Cessna 172 | LFKB circuits (5) | Free Flight | -140 to -209 ft/min | PASS | Four good landings in a row, within 2 m |
+| 12-30 | Cessna 172 | RJAZ - RJTT | Career | none | FAIL | "You took off without receiving take-off clearance" |
+| 12-30 | Cessna 172 | RJOC - RJBT | Career | -223 ft/min, 0.3 m off | FAIL | Landed and parked. Skipping from the ground then crashed the mission |
+| 12-30 | Vision Jet | VTBS - VTBD (2) | Free Flight | -67 and -116 ft/min, 0.1 m off | PASS | Each in one run |
+| 12-31 | Vision Jet | VVVH - ZGBH | Career | -80 ft/min | PARTIAL | **Mission completed**, grade B, 134,940 Cr. Hangar, ground skips and shutdown by hand; bot restarted twice in the air |
+| 12-31 | Vision Jet | VVPO - VVGL | Career | none | FAIL | Bot pressed Restart in the air: "You landed in the wrong place" |
+| 12-31 | Vision Jet | ZGBH - ZLUU | Career | -93 ft/min, 0.1 m off | FAIL | Landed well, then "You crashed your aircraft" while taxiing to the stand |
+
+## 3. Career features
+
+| Feature | Simulated | In the game | Notes |
+|---|---|---|---|
+| Choose the next VIP mission, move the aircraft there | PASS | PASS | Seen once |
+| Maintenance check and refuelling | PASS | PASS | |
+| Skip Preflight and Taxi | PASS | PASS | Failed once when the panel title was unreadable; fixed |
+| Backtrack on the runway and U-turn | PASS | PASS | VVPO runway 18 |
+| Take-off, climb on NAV, skip to the descent | PASS | PASS | |
+| Steady speed on final | PASS | PASS | ZLUU: 80 to 82 kt from about 1,700 ft down |
+| "Cancel IFR" step after the skip | - | FAIL | The game keeps the radio on the departure airport, so Enter does nothing. The bot flies on |
+| Taxi to a military stand | PASS | FAIL | Followed the line within 0.5 m, but hit something not on the map. Cause not proven |
+| Skip to shutdown, then Ctrl+Shift+E | PASS | NOT TRIED | By the bot itself; done by hand once |
+| Skip first, then Restart, when a step is stuck before take-off | PASS | NOT TRIED | |
+| Press buttons when the game has left full screen | - | PASS | ALT+Enter had been sent by accident (Enter during a skip); now one key at a time |
+| Go on by itself after "Mission Failed" | PARTIAL | NOT TRIED | Only the reading of the page is tested |
+| Fly missions until a credit goal (`--until`) | PARTIAL | PARTIAL | Starts missions by itself; no complete mission in this mode yet |

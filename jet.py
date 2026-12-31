@@ -1,4 +1,4 @@
-"""The bot's brain for airliners with jet engines, such as the 737. The way round the circuit, to the
+"""The bot's brain for airliners with jet engines, such as the 737, and at the end for small jets. The way round the circuit, to the
 destination and down the glide path is the same as for small aircraft (pilot.py); what differs is here:
 flaps by speed, slow engines, a long nose that must not touch down first nor scrape the tail, spoilers and reverse.
 """
@@ -43,6 +43,11 @@ class Jet:
         self.clean = self.steps[0][1] + 15
         self.climb = self.climb or self.clean
         self.pattern = self.usual = self.clean
+
+        self._speeds(ref, n)
+
+    def _speeds(self, ref, n):
+        pass
 
     def lowest(self, flaps):
         """The lowest speed to fly with the flap handle there."""
@@ -265,3 +270,54 @@ class JetPilot(Pilot):
             self.out.brake = self._stamp
         if self.result:
             self.out.reverse, self.out.spoilers = 0.0, "in"
+
+
+SMALL = 8000.0      # kg, greatest weight: below it a jet is flown as a small aircraft with a jet engine
+
+
+@dataclass
+class SmallJet(Jet):
+    """One like the Cirrus Vision Jet: 2.7 t, one engine, two flap positions, no reverse and no spoilers."""
+
+    def _speeds(self, ref, n):
+        self.steps = [(i, ref + 5 + 0.38 * ref * (1 - i / n)) for i in range(n + 1)]
+        self.steps[0] = (0, max(self.steps[0][1], 1.28 * self.vs1))
+        self.take_off_flaps, self.land_flaps = (n + 1) // 2, n
+        self.clean = self.steps[0][1] + 20
+        self.climb = self.pattern = self.usual = self.clean
+
+
+class SmallJetPilot(JetPilot):
+    """Speeds, flaps and engine as in the big one; the hand on the controls, the circuit and the flare of a light aircraft."""
+    SHAKING = Pilot.SHAKING
+    PITCH_P, PITCH_I, PITCH_D = 0.07, 0.05, 0.05
+    SETTLE, SETTLE_LOW, TRIM_WAIT, ANSWER = Pilot.SETTLE, Pilot.SETTLE_LOW, Pilot.TRIM_WAIT, Pilot.ANSWER
+    UP, DOWN, DOWN_HIGH = 1800.0, 1200.0, 1800.0
+    HIGHEST = 28000.0
+    FAST = 165.0                # kt above 10,000 ft: told to fly 280 it only crept up at 500 ft/min
+    FLARE_TIME, FLARE_LEAD, FLARE_CUT, SOFT = 5.0, 1.5, 0.2, -90.0
+    FLARE_HEIGHTS = 25.0, 60.0
+    SPEED_P, SPEED_I, SPEED_D = 0.040, 0.0035, 0.12        # with the 737's numbers it fell 9 kt below the speed asked for
+    SLOW_DOWN = 0.5             # kt/s
+    STEER = 0.4                 # the nosewheel of the Vision Jet turns it by 20 degrees/s with half a pedal at 11 kt
+
+    _asked = 0.0                # kt, the speed held now, on its way to the one wanted
+
+    def _hold_speed(self, s, dt, target):
+        """Slow down little by little: when the speed wanted fell from 94 to 82 kt with full flaps, the engine went to idle
+        and came back too late, at 75 kt. At Beihai it fell to 72.5 for 79: what is asked must not follow the speed down."""
+        self._asked = target if target >= self._asked else max(target, min(self._asked, s.ias + 4.0) - self.SLOW_DOWN * dt)
+        super()._hold_speed(s, dt, self._asked)
+
+    def _steer_ground(self, s, x_y):
+        Pilot._steer_ground(self, s, x_y)
+        self.out.rudder *= self.STEER
+
+    def _use_runway(self, runway):
+        Pilot._use_runway(self, runway)
+
+    def _circuit_shape(self, alt=None):
+        return Pilot._circuit_shape(self, alt)
+
+    def _too_high(self, s):
+        return False            # there is no speedbrake

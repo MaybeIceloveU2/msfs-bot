@@ -307,7 +307,25 @@ class SmallJetPilot(JetPilot):
         """Slow down little by little: when the speed wanted fell from 94 to 82 kt with full flaps, the engine went to idle
         and came back too late, at 75 kt. At Beihai it fell to 72.5 for 79: what is asked must not follow the speed down."""
         self._asked = target if target >= self._asked else max(target, min(self._asked, s.ias + 4.0) - self.SLOW_DOWN * dt)
+        kept = self._thr_int
         super()._hold_speed(s, dt, self._asked)
+        if self._pushes_itself(s, dt):
+            self._thr_int = kept        # that is not our power: do not learn from it
+
+    ROOM = 11.0                 # kt to stay above the speed at which the aircraft takes the engine
+    _pushed = 0.0
+
+    def _pushes_itself(self, s, dt):
+        """The Vision Jet G2 guards against flying too slowly: at Gimpo it gave full power by itself at 77 kt, up to 108 kt,
+        with our lever at idle, over and over down the glide path. So land a little faster once it has done that."""
+        pushes = s.lever is not None and s.lever - self.out.throttle > 0.15
+        before, self._pushed = self._pushed, self._pushed + dt if pushes else 0.0
+        if before == 0.0 and pushes:
+            self._pushed_at = s.ias
+        if before < 1.5 <= self._pushed and self._pushed_at + self.ROOM > self.ac.approach and self._pushed_at < self.ac.approach + 5.0:
+            self.ac.approach = min(self._pushed_at + self.ROOM, self.ac.vs0 * 1.6)
+            self.log(f"  the aircraft adds power by itself at {self._pushed_at:.0f} kt: landing at {self.ac.approach:.0f} kt")
+        return pushes
 
     def _steer_ground(self, s, x_y):
         Pilot._steer_ground(self, s, x_y)

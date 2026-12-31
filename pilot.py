@@ -44,6 +44,7 @@ class State:
     flaps: int = 0
     torque: float = 0.0  # percent of maximum, turboprops only
     n1: float = 0.0      # percent, jets only
+    lever: object = None    # where the power lever really is, 0 to 1, if known
 
 
 @dataclass

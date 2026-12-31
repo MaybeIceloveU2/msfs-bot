@@ -14,9 +14,9 @@ It needs 64-bit Python 3 and nothing else: no libraries, no SDK.
 
 ### Version 0.2
 
-- **Flies the Cirrus Vision Jet G2.** Take-offs, climbs, descents and landings, 21 landings in the game so far. Most touch down at about -80 to -120 ft/min, less than a metre from the centreline.
+- **Flies the Cirrus Vision Jet G2.** Take-offs, climbs, descents and landings, 22 landings in the game so far. Most touch down at about -80 to -120 ft/min, less than a metre from the centreline.
 - **Flies the Boeing 737 Max 8.** Engine start, pushback, taxi, take-off, autopilot and landing. Two landings in the game so far (KSEZ and KLAX), so this is much less proven than the Vision Jet.
-- **Works with Career mode.** `python fly.py --career` flies a whole mission: fuel and maintenance, skips, take-off, landing, shutdown. With `--until` it picks and flies VIP missions one after another until you have the credits you want. With the Vision Jet it has completed 18 of 22 Career missions. The four failures and their causes are in [TESTS.md](TESTS.md).
+- **Works with Career mode.** `python fly.py --career` flies a whole mission: fuel and maintenance, skips, take-off, landing, shutdown. With `--until` it picks and flies VIP missions one after another until you have the credits you want. With the Vision Jet it has completed 19 of 23 Career missions. The four failures and their causes are in [TESTS.md](TESTS.md).
 - Follows the PAPI lights, checks whether the runway is long enough, and learns how each aircraft answers its controls.
 - Leaves the parking spot by itself, and turns round on the runway where all the exits are behind it.
 
@@ -119,8 +119,9 @@ The lock ends when the bot ends. Use `--no-lock` if you do not want it: holding 
 ## Cirrus Vision Jet G2
 
 - The bot flies jets of up to 8 tonnes like light aircraft with a jet engine: no reverse, no speedbrake, rudder steering on the ground.
-- This is the most tested aircraft: two flights in Free Flight (Suvarnabhumi to Don Mueang) and 22 Career missions.
+- This is the most tested aircraft: two flights in Free Flight (Suvarnabhumi to Don Mueang) and 23 Career missions.
 - It ignores the game's standard parking brake command, so the bot uses the switch in the cockpit.
+- Below about 77 kt it can give full power by itself, which upsets the approach. When the bot sees that, it lands about 10 kt faster (simulated only; tried by hand once, at Gimpo).
 - Taxiing after the landing was tried in the game. Starting the engine at the parking spot was not: Career skips it.
 
 ## Is the runway long enough?

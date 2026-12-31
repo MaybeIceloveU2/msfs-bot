@@ -191,7 +191,7 @@ class Cockpit:
                              ias=raw["ias"], tas=max(raw["tas"], raw["ias"]), vs=60.0 * raw["climb"],
                              ve=raw["ve"], vn=raw["vn"], on_ground=raw["on_ground"] > 0.5,
                              flaps=round(raw["flaps"]), torque=raw["torque"],
-                             n1=raw["n1"] if self.jet else 0.0)
+                             n1=raw["n1"] if self.jet else 0.0, lever=raw["throttle"] / 100.0)
             time.sleep(0.004)
         return None
 

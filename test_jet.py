@@ -143,15 +143,30 @@ class SmallJetPlane(JetPlane):
         assert not c.reverse or self.ground
         c = copy.copy(c)
         c.reverse, c.spoilers = 0.0, "in"
+        if self.guard:          # as the real one did at Gimpo: too slow above some 250 ft, and it takes the engine until it is fast again
+            self.pushing = self.h / FT > 250 and self.v / KT < (106.0 if self.pushing else self.guard)
+            self.lever += clamp((0.89 if self.pushing else c.throttle) - self.lever, -0.5 * dt, 0.12 * dt if self.pushing else dt)
+            c.throttle, self.pushes = self.lever, self.pushes + (self.pushing and not self.pushed)
+            self.pushed = self.pushing
         super().step(c, dt)
+
+    guard, pushing, pushed, pushes, lever = 0.0, False, False, 0, 0.0
+
+    def state(self):
+        s = super().state()
+        s.lever = self.lever if self.guard else None
+        return s
 
 
 def small(name):
     """A circuit with a small jet."""
-    extra, notes = {**CASES, "very quick": (dict(response=3.0), {}), "elsewhere": ({}, dict(destination=True)), "much drag": ({}, dict(drag=True))}[name]
+    extra, notes = {**CASES, "very quick": (dict(response=3.0), {}), "elsewhere": ({}, dict(destination=True)), "much drag": ({}, dict(drag=True)),
+                    "takes the engine": ({}, dict(guard=True))}[name]
     plane, log = SmallJetPlane(**{k: v for k, v in extra.items() if k != "mass"}), []
     if notes.get("drag"):       # as slow to answer, and as much held back by full flaps, as the real one at Beihai
         plane.FLAP_DRAG, plane.QUICK = (0.0, 0.020, 0.100), 1.0
+    if notes.get("guard"):
+        plane.guard = SmallJet(**GAME_VISION).approach - 2.0
     mission = Mission(pattern_height=1500.0, aim=200.0, runway=atc.Runway(13.9, 100.6, 70.0, 304.0, 3000.0, 200.0))
     if notes.get("destination"):
         mission.destination = atc.Runway(14.1, 100.75, 40.0, 304.0, 3000.0, 200.0)
@@ -172,11 +187,14 @@ def small(name):
           and plane.tail < 11 and slow > 1.08 and limit < 0 and plane.max_bank < 32)
     if notes.get("drag"):       # only the speed on the way down counts here
         ok = pilot.result == "landed and stopped" and late < 4.5
+    if notes.get("guard"):
+        ok = pilot.result == "landed and stopped" and not pilot.go_arounds and 1 <= plane.pushes <= 2 and vs > -300
+        log.append(f"took the engine {plane.pushes} times")
     return (f"small jet, {name}", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {y:+.1f} m off, {pilot.go_arounds} go-arounds, tail {plane.tail:.1f}, "
             f"bank {plane.max_bank:.0f}, slowest {slow:.2f} x stall, {late:.0f} kt too slow at most, flaps {-limit:.0f} kt below their limit, {plane.t / 60:.0f} min", log)
 
 
-SMALL_CASES = "calm", "crosswind left 15", "gusty", "sluggish controls", "very quick", "slow frame rate", "elsewhere", "much drag"
+SMALL_CASES = "calm", "crosswind left 15", "gusty", "sluggish controls", "very quick", "slow frame rate", "elsewhere", "much drag", "takes the engine"
 
 
 # The runway heading is 070, 3000 m long, in every case.

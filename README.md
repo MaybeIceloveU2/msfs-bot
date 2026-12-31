@@ -1,188 +1,197 @@
-# ระบบบินอัตโนมัติสำหรับ Microsoft Flight Simulator 2024
+# msfs-bot: a bot that flies Microsoft Flight Simulator 2024
 
-**เวอร์ชัน 0.1** · A bot that flies Microsoft Flight Simulator 2024: take-off, route, ATC, landing and taxi to parking, in plain Python over SimConnect.
+**Version 0.2** · Take-off, route, ATC, landing and taxi to parking, in plain Python over SimConnect.
 
-> ทดสอบกับเกมจริงแค่เครื่อง Cessna 172 (G1000), Cessna 208B, Boeing 737 Max 8 และ Cirrus Vision Jet บน Windows 11 ใช้เล่นในเกมเท่านั้น ห้ามใช้กับการบินจริง
-> โปรเจกต์นี้ไม่เกี่ยวข้องกับ Microsoft หรือ Asobo Studio
+> Tested in the game on Windows 11 with four aircraft only: Cessna 172 (G1000), Cessna 208B, Boeing 737 Max 8 and Cirrus Vision Jet G2. For use in the game only, never for real flying.
+> This project is not affiliated with Microsoft or Asobo Studio.
 
-บอทขึ้นบิน บินวนรอบสนาม แล้วกลับมาลงรันเวย์เดิมเองผ่าน SimConnect
-ตอนขึ้นและตอนลงบอทบังคับเอง ส่วนช่วงกลางอากาศใช้ autopilot ของเครื่องบิน โดยบอทหมุนปุ่มทิศ ความสูง อัตราไต่ และคุมคันเร่งให้
-ถ้าเครื่องไม่มี autopilot หรือกดแล้วไม่ทำงาน บอทจะบังคับเองทั้งเที่ยว
-ใช้ Python 3 แบบ 64 บิต ไม่ต้องติดตั้งไลบรารีหรือ SDK เพิ่ม
+The bot takes off, flies and lands by itself through SimConnect.
+It flies the take-off and the landing by hand. In between it uses the aircraft's own autopilot: the bot turns the heading, altitude and vertical speed knobs and sets the power.
+If the aircraft has no autopilot, or it does not react, the bot flies by hand all the way.
+It needs 64-bit Python 3 and nothing else: no libraries, no SDK.
 
-## วิธีบิน
+## What is new
 
-1. ในเกม เลือกเครื่องบินใบพัดล้อหน้า เช่น Cessna 172 หรือ 208B แล้วเริ่มบน**รันเวย์**โดยติดเครื่องไว้แล้ว หรือเริ่มที่**หลุมจอด** (ดูหัวข้อ "ออกจากหลุมจอด")
-2. ไม่ต้องกด Ready to Fly เอง บอทกดให้ เข้าห้องนักบิน แล้วเช็กเชื้อเพลิง น้ำหนัก ล้อ ประตู และลมก่อนบิน
-3. ปิดตัวช่วยบังคับเครื่องใน Assistance Options เพราะอาจแย่งคันบังคับกับบอท
-4. เช็กก่อนโดยไม่แตะคันบังคับ: `python fly.py --dry-run`
-5. ให้บอทบินวนรอบสนาม: `python fly.py`
-   หรือบินตามเส้นทางที่วางไว้ในเกม แล้วลงสนามปลายทาง: `python fly.py --mission`
-   หรือเล่นภารกิจ Career ทั้งเที่ยว: `python fly.py --career` (ดูหัวข้อ "Career ทั้งเที่ยว")
+### Version 0.2
 
-**เอาคันบังคับคืน:** กด Ctrl+Alt+Q ในเกม หรือ Ctrl+C ในหน้าต่างที่รันบอท
+- **Flies the Cirrus Vision Jet G2.** Take-offs, climbs, descents and landings, 21 landings in the game so far. Most touch down at about -80 to -120 ft/min, less than a metre from the centreline.
+- **Flies the Boeing 737 Max 8.** Engine start, pushback, taxi, take-off, autopilot and landing. Two landings in the game so far (KSEZ and KLAX), so this is much less proven than the Vision Jet.
+- **Works with Career mode.** `python fly.py --career` flies a whole mission: fuel and maintenance, skips, take-off, landing, shutdown. With `--until` it picks and flies VIP missions one after another until you have the credits you want. With the Vision Jet it has completed 18 of 22 Career missions. The four failures and their causes are in [TESTS.md](TESTS.md).
+- Follows the PAPI lights, checks whether the runway is long enough, and learns how each aircraft answers its controls.
+- Leaves the parking spot by itself, and turns round on the runway where all the exits are behind it.
 
-## ล็อกคีย์บอร์ดและจอย
+### Version 0.1
 
-ระหว่างบอทบิน ปุ่มคีย์บอร์ดจะไม่ถึงเกม (เฉพาะตอนหน้าต่างเกมอยู่ข้างหน้า โปรแกรมอื่นใช้ได้ปกติ) ยกเว้น Esc, Alt+Tab และปุ่ม Windows
-ส่วนจอย บอทเขียนค่าปีก หางเสือ และคันเร่งทับตลอด เกมไม่มีวิธีปิดจอยจริง ๆ ปุ่มอื่นบนจอยและเมาส์จึงยังใช้ได้
-ล็อกจะหลุดเองเมื่อบอทจบหรือปิดตัว ใช้ `--no-lock` ถ้าไม่ต้องการล็อก แล้วการโยกจอยค้างไว้จะเป็นการเอาคันบังคับคืน
+- First version: circuits, flight-plan routes, ATC, landing and taxi to parking with the Cessna 172 and 208B.
+
+## How to fly
+
+1. In the game, choose an aircraft (see the tested ones above). Start on the **runway** with the engine running, or at a **parking spot** (see "Leaving the parking spot").
+2. You do not have to press Ready to Fly. The bot does, then gets into the cockpit and checks fuel, weight, gear, doors and wind.
+3. Turn off the piloting aids in Assistance Options. They may fight the bot for the controls.
+4. Check first without touching the controls: `python fly.py --dry-run`
+5. Fly a circuit: `python fly.py`
+   Or fly the route planned in the game and land at the destination: `python fly.py --mission`
+   Or fly a whole Career mission: `python fly.py --career` (see "Career mode")
+
+**To take back control:** press Ctrl+Alt+Q in the game, or Ctrl+C in the window where the bot runs.
+
+## Keyboard and stick lock
+
+While the bot flies, key presses do not reach the game. This holds only while the game window is in front; other programs work as usual. Esc, Alt+Tab and the Windows key still work.
+The bot keeps writing over the stick's elevator, aileron, rudder and throttle. The game has no real way to switch a stick off, so its other buttons and the mouse still work.
+The lock ends when the bot ends. Use `--no-lock` if you do not want it: holding the stick over then takes back control.
 
 ## ATC
 
-- รอคำอนุญาตก่อนขึ้นบินถ้าสนามมีหอบังคับการ
-- บอทเปิดหน้าต่างวิทยุของเกม (ปุ่ม `\`) อ่านเมนู แล้วเลือกคำตอบรับทราบให้เองเมื่อ ATC พูดกับเรา ปุ่ม Enter ใช้ไม่ได้ผลในเกมนี้ ถ้าคุณใช้หน้าต่างอื่นอยู่ เกมจะถูกดึงขึ้นมาราวครึ่งวินาทีเฉพาะตอนเปิดหน้าต่างวิทยุ
-- เมื่อบิน `--mission` ใกล้ถึงปลายทาง บอทปรับวิทยุไปหาหอของสนามนั้นและขอลงจอด ทั้งการตอบรับทราบและการขอลงจอดเองใช้ได้กับเกมจริงแล้ว ถ้าสนามมีหลายหอ บอทไล่ลองจนเจอหอที่รับเรา
-- ทำตาม: ความสูง ทิศ รันเวย์ที่ให้ลง go around และ hold ก่อนขึ้นบิน
-- ความสูง รันเวย์ และคำอนุญาต อ่านจากตัวแปรของเกมโดยตรง ส่วนคำพูดอ่านจากหน้าจอด้วย OCR ของ Windows ในเครื่อง ไม่ส่งภาพออกไปไหน
-- ถ้ายังไม่ได้รับอนุญาตให้ลง บอทจะยังลงตามปกติ
-- แผนบิน IFR: บินตามจุดในแผนของเกม ย้ายความถี่และรายงานตัวเมื่อ ATC ส่งต่อ และลดระดับตามที่ ATC สั่ง ถ้า ATC เงียบไปกลางทาง บอทยังแก้เองไม่ได้
-- ไม่กลับไปเรียกหอของสนามต้นทางระหว่างทาง แม้เมนูของเกมยังเสนออยู่
-- เที่ยวซานฟรานซิสโก–ลอสแอนเจลิส เกมไม่เคยส่งต่อเราออกจากหอต้นทาง หอปลายทางจึงไม่มีเมนูให้ขอลงจอดหรือขอทางขับ บอทลงและขับเข้าหลุมโดย**ไม่ได้รับอนุญาต** ยังไม่รู้สาเหตุ
-- ปิดได้ด้วย `--no-atc`
+- Waits for the take-off clearance where the airport has a tower.
+- Opens the game's radio window (the `\` key), reads it, and picks the acknowledgement when ATC talks to us. If you are using another window, the game comes to the front for about half a second while the radio window opens.
+- The text is read from the screen by Windows' own text recognition, on this computer. No picture is sent anywhere. Altitudes, runways and clearances also come from the game's variables.
+- Follows altitudes, headings, the landing runway, go-around, and "hold" before the take-off.
+- With `--mission` it tunes the destination's tower and asks for the landing. If there are several towers, it tries them in turn. In Career the game does the tuning.
+- **If the landing clearance does not come, it lands all the same**, unless you use `--wait-to-land`.
+- IFR plans: flies the points of the game's plan, changes stations when handed over, and descends as ATC says. If ATC falls silent on the way, the bot cannot put that right.
+- Does not call the departure tower again on the way, even if the game's menu still offers it.
+- On a flight from San Francisco to Los Angeles the game never handed us over from the departure tower, so the arrival tower offered no menu to ask for the landing or the taxi. The bot landed and parked **without clearance**. The cause is still unknown.
+- Switch it off with `--no-atc`.
 
-## Mission Steps (Career)
+## Career mode
 
-- ระหว่างบิน บอทอ่านหน้าต่าง Mission Steps ถ้ามีขั้น "Press Enter ... via intercom" จะกด Enter ให้ แล้วดูว่าเกมติ๊กเขียวหรือยัง ถ้ายังจะกดซ้ำไม่เกิน 4 ครั้ง
-- ขั้นอื่นบอทแค่จดลงบันทึก ส่วนปุ่ม Skip จะกดให้เฉพาะเมื่อใช้ `--career`
-- เมื่อเป็นเที่ยวบิน Career (บอทดูจากสถานะที่เกมบันทึก) บอทตอบ ATC ด้วย Enter อย่างเดียว ตามที่ Mission Steps ขอ ไม่หมุนวิทยุและไม่เลือกจากเมนู ATC เอง ถ้าไม่มีขั้นไหนขอ บอทจะไม่กดอะไรเลย ทั้งในอากาศและบนพื้น
-- ถ้า Mission Steps ขึ้นขั้นให้ลดระดับหรือลงจอด บอทถือเป็นคำอนุญาต ส่วนความสูงจาก ATC ใช้เฉพาะที่พูดออกมา **ยังไม่ได้ลองกับเกมจริง** และอย่ากด "Request IFR Clearance" ระหว่างบิน เที่ยวที่ลองภารกิจล้มเหลวหลังจากนั้น
-- ใน Career บอทลดระดับตามความสูงที่เส้นทางของเกมกำหนดไว้แต่ละจุด เที่ยวซานฟรานซิสโก–ลอสแอนเจลิสบอทยังไม่รู้จักข้อกำหนดนี้ จึงสูงเกินไป 13 จุด มากสุดราว 11,000 ฟุต
-- สองข้อนี้ผ่านแค่ในตัวจำลอง **ยังไม่ได้ลองกับเกมจริง** และยังไม่ยืนยันว่าเป็นสาเหตุที่ภารกิจค้าง
-- รันแยกได้ด้วย `python steps.py`
+### Mission Steps
 
-### Career ทั้งเที่ยว (`--career`)
+- The bot reads the Mission Steps panel. When a step says "Press Enter ...", it presses Enter, checks for the green tick, and presses again up to 4 times.
+- In Career it answers ATC with Enter only, when a Mission Step asks for it. It does not tune the radio or choose from the ATC menu.
+- It climbs to the altitude a step asks for ("Climb to 4550m"), and descends by the altitudes of the game's route.
+- `python steps.py` runs this part alone.
 
-- เริ่มจากหน้าภารกิจที่มีปุ่ม Fly หรือตอนเครื่องจอดอยู่ในภารกิจแล้วก็ได้
-- ก่อนบิน บอทเปิด Manage Aircraft เช็ก Maintenance ถ้ามีชิ้นไหนไม่ใช่ Good หรือใกล้ถึงกำหนดตรวจจะสั่งซ่อมให้ แล้วเติมน้ำมันเป็น 1.5 เท่าของที่ภารกิจต้องใช้ (จ่ายด้วยเครดิตในเกม) ถ้าซ่อมหรือเติมไม่ได้จะไม่บิน
-- บนพื้นกด Skip (ALT+N ค้าง) ข้ามไป Taxi แล้วข้ามไปเส้นหยุดก่อนรันเวย์ โดยกด Enter ตามขั้นที่ขอก่อนเสมอ
-- ในอากาศ พอไต่เสร็จและเกมให้ข้ามไปช่วงลดระดับ จะกด Skip แล้วรับเครื่องต่อจากจุดใหม่ ลดระดับ และลงจอด
-- พอพ้นรันเวย์ จะกด Skip ไปที่หลุมจอด แล้วกด Ctrl+Shift+E ค้างเพื่อดับเครื่องตามขั้นสุดท้าย ถ้าเกมไม่มีให้ข้าม จะขับเข้าหลุมเอง
-- เกมหักค่า Skip จากรายได้ เที่ยววินห์–เป๋ยไห่ (511 กม.) หัก 111,970 จาก 213,430 เครดิต
-- ถ้ากด Enter ครบ 4 ครั้งแล้วขั้นนั้นยังไม่ติ๊ก ก่อนขึ้นบินจะลองกด Skip ข้ามไปก่อน ถ้าข้ามไม่ได้จึงกด ESC แล้ว Restart เริ่มภารกิจใหม่ ไม่เกิน 3 ครั้ง แต่จะไม่ Restart กลางอากาศหรือหลังลงจอดแล้ว (เคย Restart กลางอากาศหลัง Skip แล้วเกมให้ภารกิจล้มเหลวทันที) ในอากาศจะกด Enter ซ้ำเป็นระยะแทน
-- ลงรันเวย์ที่เส้นทางของภารกิจกำหนด ไม่ใช้ตำแหน่งรันเวย์ที่ ATC ส่งมา เพราะหลังกด Skip ค่านั้นเคยคลาดไปราว 2 กม.
-- ลองกับเกมจริงแล้วหนึ่งภารกิจด้วย Vision Jet จนจบสมบูรณ์ (เกรด B) ส่วนที่คนช่วยกดคือหน้าก่อนบิน การข้ามบนพื้นก่อนขึ้นบิน และการดับเครื่อง ซึ่งบอทผ่านแค่ในตัวจำลอง
-- `--career --until 3000000` ทำภารกิจ VIP (Private Transfer และ Private Charter) ต่อเนื่องจนเครดิตในเกมถึงยอดที่ตั้งไว้ โดยเลือกงานที่จ่ายสูงสุดที่รันเวย์ทั้งสองฝั่งยาวพอ และย้ายเครื่องไปให้ถ้าค่าย้ายไม่เกิน 20% ของค่าจ้าง ไม่ซื้อเครื่องใหม่
-- ถ้าทางขับออกมากลางรันเวย์และระยะข้างหน้าไม่พอ จะขับย้อนไปต้นรันเวย์แล้วกลับลำก่อนวิ่งขึ้น
-- ปุ่มความสูงของ autopilot หมุนทีละ 100 ฟุต และอิงเครื่องวัดในห้องนักบิน จึงต่างจากความสูงที่ ATC สั่งได้ราว 50 ฟุต
+### A whole mission (`--career`)
 
-## ออกจากหลุมจอด
+- Start from the mission page with the Fly button, or with the aircraft already parked in the mission.
+- Before the flight it opens Manage Aircraft. It has any part repaired that is not Good or is close to its next check, and fills up to 1.5 times the fuel the mission needs, paid with in-game credits. If that does not work, it does not fly.
+- On the ground it takes the skips (holding ALT+N) to the taxi and to the take-off, after pressing Enter for the steps that ask for it.
+- In the air it climbs until the game offers the skip to the descent, takes over from the new place, and lands.
+- Clear of the runway it skips to the parking spot and holds Ctrl+Shift+E to shut down. If the game offers no skip, it drives there itself.
+- The game takes a share of the pay for the skips. In our flights 40-74 % of the offer was left.
+- If a step stays open after 4 presses before the take-off, it tries the skip first, and only then ESC and Restart, at most 3 times. It never restarts in the air or after the landing: that made the mission fail.
+- It lands on the runway of the mission's route, not at the position ATC gives, which was once 2 km off after a skip.
 
-- ถ้าเริ่มที่หลุมจอด บอทติดเครื่อง เปิดวิทยุ จอ และไฟ ขอเส้นทางจาก ATC ขับไปหยุดหลังเส้นหยุดหน้ารันเวย์ ขอขึ้นบิน ได้รับอนุญาตแล้วจึงเข้ารันเวย์
-- ถ้าหันหน้าเข้าอาคารจนกลับลำไม่ได้ บอทเรียกรถดันถอยหลังก่อน โดยดูว่าด้านหลังว่าง
-- ถ้าหาทางออกที่ปลอดภัยไม่ได้ บอทจะอยู่กับที่และดึงเบรกไว้
-- ลองกับเกมจริงแล้วที่นางาซากิและฮาเนดะ แต่ทีละช่วง: การติดเครื่อง (Cessna 172) รถดัน การขับไปรันเวย์ การขอขึ้นบิน ส่วนการทำทุกช่วงรวดเดียวยังผ่านแค่ในเกมจำลอง
-- ถ้าหอสั่งให้หยุดรอหน้ารันเวย์ บอทฟังคลื่นของหอนั้นต่อจนถึงคิว ถ้าเงียบเกิน 5 นาทีจึงลองหออื่น (ผ่านแค่ในเกมจำลอง) สนามบินที่มีเครื่องบินมากอย่างฮาเนดะอาจรอนาน
+### Mission after mission (`--career --until 3000000`)
 
-## บินตามเส้นทางและลงจอด
+- Flies VIP missions (Private Transfer, Private Charter and the like) until the in-game credits reach that number.
+- Takes the mission that leaves the most after moving the aircraft there, if both runways are long enough and the move costs at most 20 % of the pay. It never buys an aircraft.
+- Written for the Vision Jet and a 1920 x 1080 screen with the game in English.
 
-- `--mission` กับเครื่องใบพัด: ใช้ปุ่ม NAV ให้ autopilot ตามเส้นใน GPS จนเหลือราว 15 กม. แล้วบอทพาเข้าวงจรและขับเองตอนลง ลองกับเกมจริงแล้ว
-- `--wait-for-atc` อยู่ที่ความสูงเดินทางจน ATC ให้ลดระดับ ลองกับเกมจริงแล้ว
-- `--wait-to-land` บินผ่านเหนือสนามก่อน แล้ววนรอจน ATC อนุญาตให้ลง การผ่านเหนือสนามลองจริงแล้ว ส่วนการได้รับอนุญาตผ่านแค่ในตัวจำลอง
-- ถ้าถูกลมพลิกใกล้พื้นจนต้องบินขึ้นใหม่ รอบต่อไปบอทเล็งแตะพื้นลึกขึ้นถึง 800 เมตรถ้ารันเวย์ยาวพอ เพื่อผ่านจุดนั้นให้สูงขึ้นราว 140 ฟุต (ผ่านแค่ในตัวจำลอง) ที่มาคือเที่ยวฮามามัตสึ (RJNH รันเวย์ 27 ลมราว 30 นอต): เครื่องถูกพลิกสองรอบในช่วง 1.3–2 กม. ก่อนถึงรันเวย์ บอทจึงลงไม่ได้และผู้ใช้ลงเอง
+## Leaving the parking spot
 
-- `--near` บินวงแคบสำหรับเครื่องใบพัด: ลดระดับตั้งแต่ช่วงบินขนานรันเวย์ แล้วเข้า Final ที่ 600 ฟุต ยาวราว 4–5 กม. แทนราว 8.5 กม. ลองกับ Cessna 172 ในเกมจริงแล้วที่บาสเตีย (LFKB รันเวย์ 16) ใช้ราว 7–8 นาทีต่อรอบ แทน 11.5 นาที ไม่ใช้กับ `--mission` และเจ็ต
+- At a parking spot the bot starts the engine, switches on radio, screens and lights, asks ATC for the way, stops at the hold line, asks for the take-off, and enters the runway only when cleared.
+- If it stands with its nose to a building, it calls the pushback tractor first, after checking that the space behind is free.
+- If it finds no safe way out, it stays where it is with the brake on.
+- If the taxiway meets the runway in the middle and too little is left ahead, it drives back to the start and turns round there.
+- Tried in the game at Nagasaki and Haneda, but in parts. The whole sequence in one go has only been simulated.
+- If the tower keeps us waiting, the bot listens on. After 5 silent minutes it tries another tower (simulated only). Busy airports such as Haneda can take long.
 
-## ไฟ PAPI
+## Routes and landing
 
-- บอทอ่านตำแหน่งและมุมของไฟ PAPI จากข้อมูลสนามบินในเกม แล้วร่อนตามมุมนั้น (ขาว 2 แดง 2) ใช้ได้กับทุกเครื่องบิน
-- สีของไฟที่บอทพิมพ์ออกมา คำนวณจากตำแหน่งเครื่อง ไม่ได้มองจากหน้าจอ
-- ถ้ารันเวย์ไม่มีไฟ เกมไม่บอกสนามบิน หรือมุมอยู่นอกช่วง 2.5–4 องศา บอทร่อน 3 องศาตามเดิม
-- ลองกับเกมจริงแล้วกับ Cessna 172 ที่บาสเตีย มุม 3.0 องศา ส่วนมุมอื่นและเจ็ตผ่านแค่ในตัวจำลองหรือยังไม่ได้ลอง
+- `--mission` with propeller aircraft: NAV follows the GPS route until about 15 km are left, then the bot joins the circuit and lands by hand. Tried in the game.
+- `--wait-for-atc` stays at cruising altitude until ATC lets us descend. Tried in the game.
+- `--wait-to-land` flies over the airport first, then circles until ATC lets us land. Flying over it was tried in the game, the clearance only in the simulation.
+- After a gust near the ground forces a go-around, the bot aims up to 800 m further down the runway, if it is long enough (simulated only). This comes from a flight to Hamamatsu with 30 kt of wind, where the bot could not land and the user did.
+- `--near` flies a tight circuit for propeller aircraft: about 7-8 minutes instead of 11.5. Tried with the Cessna 172 at Bastia. Not for `--mission` or jets.
 
-## เครื่องเจ็ต (Boeing 737 Max 8)
+## PAPI lights
 
-- ลองกับเกมจริงแล้วที่ลอสแอนเจลิส (KLAX) ใน Free Flight แต่ทีละช่วง: ติดเครื่องยนต์ รถดันถอย ขับไปหยุดที่เส้นหยุด คุยกับ ATC ขึ้นบิน และใช้ออโตไพลอตของเครื่อง
-- ลงจอดจริงแล้วหนึ่งครั้งที่เซโดนา (KSEZ รันเวย์ 03 ยาว 1,558 เมตร) แตะพื้น −79 ฟุต/นาที ห่างแนวกลาง 0.7 เมตร แต่ลมท้ายราว 10–16 นอตทำให้หยุดสุดปลายรันเวย์พอดี
-- บินทั้งเที่ยวซานฟรานซิสโก–ลอสแอนเจลิส ใน Career ที่ 29,000 ฟุต ลงรันเวย์ 07L แตะพื้น −208 ฟุต/นาที ห่างแนวกลาง 0.4 เมตร แต่ต้องเริ่มบอทใหม่กลางอากาศหนึ่งครั้งเพื่อแก้บั๊กวิทยุ และช่วยกางสปีดเบรกจากข้างนอกตอนลดระดับ
-- ลงแล้วเจ็ตจะหยุดบนรันเวย์ก่อน สั่งขับเข้าหลุมต่อด้วย `python fly.py --park` ลองจริงแล้วครั้งเดียวที่ลอสแอนเจลิส: ขับราว 4 กิโลเมตรตามเส้นไปถึงหน้า Gate 12B แต่หยุดก่อนถึงจุดจอด 26 เมตร เพราะรถส่งอาหารจอดขวางแนวปลายปีก จากนั้นใช้สคริปต์แยกคลานเข้าไปถึงจุดจอด (คลาด 0.7 เมตร) แล้วบอทดับเครื่องให้ได้
-- เปิดระบบกันน้ำแข็งเองเมื่ออากาศเย็นกว่า 10 องศา และปิดเมื่ออุ่นหรือลงพื้น
-- ถ้าสูงเกินกว่าจะลดทันด้วยเครื่องเดินเบา บอทกางสปีดเบรกครึ่งหนึ่ง (ส่วนนี้ผ่านแค่ในเกมจำลอง)
-- 737 ไม่ฟังคำสั่งมาตรฐานของเกมบางอย่าง บอทจึงใช้คันเร่ง คันย้อนแรงขับ และช่องความสูงของเครื่องลำนี้โดยตรง เครื่องเจ็ตรุ่นอื่นอาจต้องปรับเพิ่ม
-- รันเวย์สั้นกว่า 2,200 เมตร: แตะพื้นให้เร็วขึ้น ช้าลง แล้วเหยียบเบรกเต็มที่
-- ถ้าเกมให้ความสูงของรันเวย์ปลายทางมาสองค่าที่ไม่ตรงกัน บอทบินผ่านเหนือรันเวย์เพื่อวัดเองก่อน แล้วค่อยวนกลับมาลง
-- บอทไม่ได้เลือกความสูงให้พ้นภูเขาเอง ต้องตั้งด้วย `--cruise-alt` และ `--pattern-height` ถ้าตั้ง `--pattern-height` ไว้ ATC จะสั่งให้ลดต่ำกว่านั้นไม่ได้
+- The bot takes the position and angle of the PAPI lights from the game's airport data and flies that angle (two white, two red). This works with every aircraft.
+- The colours it prints are calculated from our position, not seen on the screen.
+- If the runway has no lights, or their angle is outside 2.5-4 degrees, it flies 3 degrees.
 
-## เครื่องเจ็ตเล็ก (Cirrus Vision Jet)
+## Boeing 737 Max 8
 
-- เจ็ตที่หนักไม่เกิน 8 ตัน บอทบินแบบเครื่องเล็กที่ใช้เครื่องยนต์เจ็ต: ไม่มีคันย้อนแรงขับและสปีดเบรก บังคับทิศบนพื้นด้วยหางเสือ
-- ลองกับเกมจริงแล้วสองเที่ยวใน Free Flight จากสุวรรณภูมิไปดอนเมือง (VTBS 02L ไป VTBD 03L) โดยเริ่มบนรันเวย์: แตะพื้น −67 และ −116 ฟุต/นาที ห่างแนวกลาง 0.1 เมตรทั้งสองครั้ง
-- เครื่องลำนี้ไม่ฟังคำสั่งเบรกจอดมาตรฐานของเกม บอทจึงกดสวิตช์ในห้องนักบินโดยตรง และส่งแฟลปกับล้อทั้งสองทางไว้กันพลาด
-- หลังลงจอดจะหยุดบนรันเวย์ การขับเข้าหลุมกับการติดเครื่องยนต์จากหลุมจอดยังไม่เคยลองกับเครื่องลำนี้
-- ตอนร่อนในเกมจริง ความเร็วเคยตกจาก 94 ไปถึง 75 นอตก่อนกลับมาที่ 82 แก้ให้ชะลอทีละนิดแล้ว แต่ส่วนนี้ผ่านแค่ในตัวจำลอง
+- Tried in the game at Los Angeles in Free Flight, in parts: engine start, pushback, taxi to the hold line, ATC, take-off, autopilot.
+- Landed at Sedona (KSEZ runway 03, 1,558 m): -79 ft/min, 0.7 m from the centreline. A tailwind of 10-16 kt made it stop at the very end of the runway.
+- Flew San Francisco to Los Angeles in Career at 29,000 ft and landed on 07L: -208 ft/min, 0.4 m from the centreline. The bot was restarted once in the air, the speedbrake was helped from outside, and **the mission itself did not complete**.
+- After the landing it stops on the runway. `python fly.py --park` drives on to the gate. Tried once: 4 km to Gate 12B, where a catering truck stood in the way 26 m before the end.
+- Switches the anti-ice on below 10 °C and off again when it is warmer or on the ground.
+- Puts the speedbrake out half way if it is too high to come down at idle (simulated only).
+- The 737 ignores some of the game's standard commands, so the bot uses this aircraft's own levers. Other airliners may need changes.
+- On runways shorter than 2,200 m it touches down earlier and slower and brakes fully.
+- If the game gives two different heights for the runway, it flies over it first to measure.
 
-## รันเวย์ยาวพอไหม
+## Cirrus Vision Jet G2
 
-- บอทคำนวณระยะที่ต้องใช้จากความเร็ว ความสูงสนาม ความลาด และลม แล้วเผื่ออีก 15% ลมท้ายคิดเป็น 1.5 เท่า ลมหน้าคิดแค่ครึ่งเดียว
-- ก่อนบิน: ถ้ารันเวย์ปลายทางสั้นเกินไปแม้ไม่มีลม บอทไม่ออกบิน
-- ตอนเข้าลง: วัดลมจริงไปเรื่อย ๆ ถ้าไม่พอจะเชิดขึ้นแล้วลองอีกครั้ง ถ้ายังไม่พอจะบินวนเหนือสนามและไม่ลง จนกว่า ATC จะให้รันเวย์อื่นหรือคุณรับช่วงด้วย Ctrl+Alt+Q **บอทยังไม่หาสนามสำรองเอง และไม่ดูเชื้อเพลิงระหว่างวน**
-- ถ้าลมเปลี่ยนแรงหลังแตะพื้น บอททำได้แค่เบรกเต็มที่
-- ตัวเลขเบรกของ Cessna 208 และ 737 มาจากการลงจอดจริงในเกม (737 แค่ครั้งเดียว) เครื่องใบพัดแบบลูกสูบเป็นค่าประมาณ
-- `--force` ข้ามการเช็กนี้
+- The bot flies jets of up to 8 tonnes like light aircraft with a jet engine: no reverse, no speedbrake, rudder steering on the ground.
+- This is the most tested aircraft: two flights in Free Flight (Suvarnabhumi to Don Mueang) and 22 Career missions.
+- It ignores the game's standard parking brake command, so the bot uses the switch in the cockpit.
+- Taxiing after the landing was tried in the game. Starting the engine at the parking spot was not: Career skips it.
 
-## เรียนรู้เครื่องบินเอง
+## Is the runway long enough?
 
-- ระหว่างบิน บอทเรียนว่าเครื่องลำนี้ตอบสนองต่อหางเสือขึ้นลงและปีกแรงแค่ไหน แล้วปรับน้ำหนักมือตาม หลังลงจอดปรับจังหวะเชิดหัวด้วย
-- เรียนเฉพาะช่วงที่บอทขับเอง ช่วงที่ autopilot บินไม่นับ เพราะค่าคันบังคับที่อ่านได้ตอนนั้นไม่ใช่ของจริง ถ้าอยากให้เรียนได้มากที่สุด บินวนสนามด้วย `--no-autopilot`
-- เก็บไว้ใน `learned/` แยกไฟล์ตามชนิดเครื่อง บันทึกเป็นระยะระหว่างบิน เที่ยวหน้าใช้ต่อ ถ้าลบไฟล์ก็เริ่มเรียนใหม่ ปิดได้ด้วย `--no-learning`
-- เป็นแบบจำลองเล็ก ๆ ที่เรียนจากเที่ยวบินของบอทเอง ไม่ใช่โครงข่ายประสาทขนาดใหญ่ ความเร็วขึ้นลงยังมาจากข้อมูลของเกม
-- เครื่องลูกสูบเบาอย่าง Cessna 172 ตอบสนองต่อคันไวกว่า Caravan ราว 6 เท่า บอทจึงเริ่มด้วยมือเบา และลดแรงเองเมื่อเห็นว่าคันสั่น
-- ลองกับเครื่องสมมุติ 72 ลำ: ลงได้ดี 63 ลำโดยไม่เรียน และ 67 ลำในเที่ยวที่สามเมื่อเรียน ส่วนใหญ่ช่วยเครื่องเจ็ต เครื่องใบพัดที่ตอบสนองช้ามากบางลำยังลงแรงเกินไป
+- The bot works out the distance it needs from speed, altitude, slope and wind, and adds 15 %. Tailwind counts 1.5 times, headwind half.
+- Before the flight: if the destination's runway is too short even without wind, it does not take off.
+- On the approach it keeps measuring the wind. If the runway is too short, it goes around and tries once more. After that it circles and does not land until ATC gives another runway or you take over with Ctrl+Alt+Q. **It does not look for another airport, and does not watch the fuel while circling.**
+- If the wind changes after the touchdown, all it can do is brake fully.
+- The braking figures of the Cessna 208 and the 737 come from landings in the game. Those of piston aircraft are estimates.
+- `--force` skips this check.
 
-## หลุมจอด
+## Learning an aircraft
 
-- หลังลงจอด บอทออกจากรันเวย์ก่อน หยุดเมื่อทั้งลำพ้นเส้นหยุด แล้วจึงเรียก ATC ขอเส้นทางไปหลุมจอด (ผ่านแค่ในเกมจำลองและแผนที่สนามจริง) ถ้าข้างหน้าไม่มีทางออก บอทจะเรียก ATC จากบนรันเวย์
-- จากนั้นบอทขับเข้าหลุมจอดเอง หรือสั่งแค่ขับเข้าหลุมด้วย `python fly.py --park`
-- ถ้าเกมแสดงลูกศรสีฟ้า บอทขับตามเส้นนั้นไปหลุมที่เกมกำหนด โดยอ่านเส้นทางจากข้อมูลที่เกมบันทึก ไม่ได้ดูจากภาพ
-- ลูกศรมีต่อเมื่อขอเส้นทางจาก ATC แล้ว บอทจึงขอให้เองหลังลงจอด ถ้าไม่ได้ภายในราว 100 วินาที บอทไปหลุมที่เลือกไว้ในแผนบิน ถ้าหลุมนั้นไม่ว่างก็เลือกหลุมว่างฝั่งเดียวกันโดยไม่ข้ามรันเวย์อื่น
-- จอดเข้าหลุมแล้ว บอทดึงเบรกจอดและดับเครื่องยนต์ให้ (ไม่ปิดแบตเตอรี่)
-- ถ้ามีรถดันรออยู่หน้าหลุม บอทหยุดก่อนถึงจุดจอดได้ถึง 6 เมตร
-- หยุดรอเมื่อมีรถหรือเครื่องขวาง และหยุดก่อนข้ามรันเวย์ที่มีเครื่องกำลังวิ่งขึ้นหรือลง
-- ขาออกจากหลุม ถ้ารอเกิน 3 นาทีแล้วทางยังไม่ว่าง บอทหาทางใหม่เอง ถอยด้วยรถดันก่อนถ้าจำเป็น ลองได้ไม่เกิน 3 ครั้ง (ผ่านแค่ในเกมจำลอง)
+- While flying by hand the bot learns how strongly the aircraft answers elevator and ailerons, and adjusts its own hand. After landings it also adjusts the flare.
+- It does not learn while the autopilot flies. To learn the most, fly circuits with `--no-autopilot`.
+- What it has learnt is kept in `learned/`, one file per aircraft type. Delete the file to start again, or use `--no-learning`.
+- It is a small model learnt from the bot's own flights, not a large neural network.
+- With 72 made-up aircraft it landed 63 well without learning and 67 on the third flight with it. Some very slow propeller aircraft still land too hard.
 
-## ตัวเลือก
+## Parking
 
-| ตัวเลือก | ความหมาย |
+- After the landing the bot leaves the runway, stops when the whole aircraft is behind the hold line, and asks ATC for the way to parking.
+- If all the exits are behind it, it turns round on the runway first (runways at least 27 m wide, not airliners).
+- If the game shows its blue arrows, the bot follows them. It reads them from the game's saved state, not from the picture.
+- Without them after about 100 seconds, it goes to the spot of the flight plan, or to another free one on the same side of the runways.
+- Once parked it sets the brake and shuts the engine down. The battery stays on.
+- It stops for vehicles and aircraft in the way, and before a runway someone is using.
+
+## Options
+
+| Option | Meaning |
 |---|---|
-| `--mission` | บินตามแผนการบินของเกม ถึงสนามปลายทาง ใช้ตอนอยู่กลางอากาศก็ได้ |
-| `--career` | เหมือน `--mission` แต่ทำตามกติกา Career: เช็กเครื่องกับน้ำมัน ข้ามทุกอย่างยกเว้นขึ้นกับลง และ Restart ถ้าขั้นภารกิจค้าง |
-| `--until CREDITS` | ใช้กับ `--career`: ทำภารกิจ VIP ต่อไปเรื่อยๆ จนเครดิตในเกมถึงยอดนี้ |
-| `--park` | อยู่บนพื้นแล้ว: แค่ขับเข้าหลุมจอด |
-| `--stay` | ลงแล้วหยุดบนรันเวย์ ไม่ขับเข้าหลุมจอด |
-| `--land` | เริ่มตอนอยู่กลางอากาศ: กลับไปลงรันเวย์ที่ขึ้นบินครั้งล่าสุด |
-| `--no-learning` | ไม่เรียนจากเที่ยวนี้ และไม่ใช้สิ่งที่เคยเรียน |
-| `--no-autopilot` | บอทบังคับเองทั้งเที่ยว |
-| `--waypoint 13.95,100.70` | บินผ่านจุดนี้ก่อนกลับมาลง (ใส่ซ้ำได้) |
-| `--cruise-alt 3000` | ความสูงช่วงบินผ่านจุด เป็นฟุตเหนือระดับน้ำทะเล |
-| `--safe-alt 6800` | ไม่ลดต่ำกว่านี้แม้ ATC จะสั่ง เป็นฟุตเหนือระดับน้ำทะเล |
-| `--safe-until 33.22,131.70` | ผ่านจุดนี้แล้วเลิกใช้ `--safe-alt` |
-| `--pattern-height 1000` | ความสูงวงจรเหนือสนาม เป็นฟุต |
-| `--near` | วงแคบ สำหรับเครื่องใบพัด |
-| `--right` | วนขวาแทนวนซ้าย |
-| `--aim 200` | จุดแตะพื้น เป็นเมตรจากจุดเริ่ม ใช้เฉพาะเมื่อเกมไม่บอกข้อมูลรันเวย์ |
-| `--wait-for-atc` | อยู่ที่ความสูงเดินทางจน ATC ให้ลดระดับ |
-| `--wait-to-land` | ผ่านเหนือสนามก่อน แล้ววนรอจน ATC อนุญาตให้ลง |
-| `--on-route` | ใช้คู่กับ `--waypoint` เมื่อจุดเหล่านั้นอยู่บนเส้นทางใน GPS ของเครื่อง บอทจะใช้ปุ่ม NAV บินให้ |
-| `--landing-flaps 2` | ลงด้วยแฟลปไม่เกินกี่ขั้น ใช้ตอนลมแรง |
-| `--rotate` `--climb` `--approach` | กำหนดความเร็วเอง เป็นนอต |
-| `--pitch-gain` `--roll-gain` | ลดค่าถ้าเครื่องส่าย เพิ่มค่าถ้าตอบสนองช้า (ปกติ 1.0) |
+| `--mission` | Fly the game's flight plan to the destination. Also works when started in the air |
+| `--career` | Like `--mission`, by the rules of Career: check the aircraft and fuel, skip all but take-off and landing, Restart if a step is stuck |
+| `--until CREDITS` | With `--career`: go on with VIP missions until the in-game credits reach this number |
+| `--park` | On the ground already: only drive to parking |
+| `--stay` | Stop on the runway after the landing, do not drive to parking |
+| `--land` | Started in the air: go back and land on the runway we used last |
+| `--no-learning` | Do not learn from this flight, nor use what was learnt |
+| `--no-autopilot` | Fly by hand all the way |
+| `--waypoint 13.95,100.70` | Fly over this point before landing (repeatable) |
+| `--cruise-alt 3000` | Altitude for the waypoints, feet above sea level |
+| `--safe-alt 6800` | Do not go below this even if ATC says so, feet above sea level |
+| `--safe-until 33.22,131.70` | `--safe-alt` no longer counts past this point |
+| `--pattern-height 1000` | Circuit height above the airport, feet |
+| `--near` | Tight circuit, for propeller aircraft |
+| `--right` | Right-hand circuit instead of left |
+| `--aim 200` | Touchdown point, metres from the start. Only used if the game gives no runway data |
+| `--wait-for-atc` | Stay at cruising altitude until ATC lets us descend |
+| `--wait-to-land` | Fly over the airport first, then circle until ATC lets us land |
+| `--on-route` | With `--waypoint`: the points lie on the route in the aircraft's GPS, so NAV may fly them |
+| `--landing-flaps 2` | Land with at most this many notches of flap, for strong wind |
+| `--rotate` `--climb` `--approach` | Set the speeds yourself, in knots |
+| `--pitch-gain` `--roll-gain` | Lower them if the aircraft wobbles, raise them if it is lazy (normally 1.0) |
 
-ถ้าเริ่มบอทตอนอยู่กลางอากาศ บอทจะบินตามจุดแล้วรักษาทิศกับความสูงไว้ ถ้าต้องการให้ลงจอดด้วย ให้ใส่ `--land`
+Started in the air, the bot flies the waypoints and then holds course and altitude. Add `--land` if it should land as well.
 
-## ข้อจำกัด
+## Limits
 
-- บอทไม่รู้จักภูเขาหรือสิ่งกีดขวางล่วงหน้า ให้เริ่มที่สนามบินพื้นที่ราบ รันเวย์ยาวเกิน 1,000 เมตร
-- ไม่รองรับเฮลิคอปเตอร์และเครื่องล้อหาง ส่วนเครื่องเจ็ตดูหัวข้อ "เครื่องเจ็ต"
-- ถ้ามีภูเขาระหว่างทาง ให้ใส่ `--cruise-alt` ให้สูงกว่ายอดเขา บอทจะลดระดับเองก่อนถึงสนาม
-- `--mission` บินที่ 2,000 ฟุตเหนือสนามปลายทาง ถ้าแผนไม่ได้บอกความสูงและไม่ได้ใส่ `--cruise-alt`
-- ในอากาศไม่หลบเครื่องลำอื่น
+- **The bot has no map of the mountains.** Near the destination it stays 2,000 ft above the highest ground it has flown over, unless ATC has given an altitude. That is not enough everywhere: it once flew into a mountain, and the fix has only been simulated. Prefer airports in flat country.
+- If there are mountains on the way, set `--cruise-alt` above them. The bot descends by itself before the airport.
+- `--mission` flies 2,000 ft above the destination if neither the plan nor `--cruise-alt` gives an altitude.
+- It does not avoid other aircraft in the air.
+- No helicopters, no tail-wheel aircraft. Runways should be longer than 1,000 m.
 
-## ไฟล์
+## Files
 
-- `fly.py` ตัวโปรแกรมหลัก, `pilot.py` สมองของบอท, `autopilot.py` กดปุ่ม autopilot ของเครื่อง, `simconnect.py` ตัวเชื่อมต่อกับเกม
-- `mission.py` อ่านแผนการบินของเกม, `atc.py` วิทยุ, `screen.py` อ่านข้อความบนจอ, `inputs.py` ล็อกคีย์บอร์ดและเปิดหน้าต่างวิทยุ, `taxi.py` ขับบนพื้น
-- `jet.py` ส่วนของเครื่องเจ็ต, `preflight.py` กด Ready to Fly และเช็กเครื่อง, `learn.py` การเรียนรู้, `steps.py` ทำตาม Mission Steps, `career.py` กติกาของ Career
-- `probe.py` อ่านสถานะเครื่องบินอย่างเดียว
-- [TESTS.md](TESTS.md) ตารางผลทดสอบ (ภาษาอังกฤษ): อะไรผ่าน อะไรยังไม่ผ่าน ทั้งในตัวจำลองและในเกมจริง
-- `test_pilot.py`, `test_fly.py`, `test_atc.py`, `test_mission.py`, `test_taxi.py`, `test_jet.py`, `test_preflight.py`, `test_learn.py`, `test_runway.py`, `test_steps.py`, `test_career.py`, `flight_model.py` ชุดทดสอบที่ไม่ต้องเปิดเกม
-- `logs/` บันทึกทุกเที่ยวบินเป็น CSV และข้อความวิทยุที่อ่านได้
+- `fly.py` the main program, `pilot.py` the bot's flying, `jet.py` the part for jets, `autopilot.py` the aircraft's autopilot, `simconnect.py` the link to the game
+- `mission.py` reads the game's flight plan, `atc.py` the radio, `screen.py` reads text from the screen, `inputs.py` locks the keyboard, `taxi.py` drives on the ground
+- `preflight.py` Ready to Fly and the check before the flight, `learn.py` the learning, `steps.py` the Mission Steps, `career.py` the rules of Career
+- `probe.py` only reads the state of the aircraft
+- [TESTS.md](TESTS.md) what passed and what did not, in the simulation and in the game
+- `test_*.py` and `flight_model.py` the tests, which need no game
+- `logs/` a CSV file of every flight, and the radio messages that were read

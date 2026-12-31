@@ -9,9 +9,9 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | Suite | What it checks | Cases printed | Result |
 |---|---|---|---|
 | `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls | 28 | PASS |
-| `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high | 33 | PASS (1) |
+| `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit | 34 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
-| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, military stands | 10 | PASS |
+| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing | 15 | PASS |
 | `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short | 10 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
@@ -58,6 +58,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | RKES - RJOC | Career | -72 ft/min, 0.1 m off | PASS | **Mission completed**, +126,431 Cr |
 | 12-31 | Vision Jet | RJOC - RJAF | Career | -82 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +76,325 Cr. The radio window covered the offer to skip to the shutdown, so the bot parked and stopped there (fixed) |
 | 12-31 | Vision Jet | RJNF - RJOM | Career | -81 ft/min, 0.2 m off | PASS | **Mission completed**, +111,246 Cr |
+| 12-31 | Vision Jet | RJOM - RJBT | Career | -86 ft/min, 0.3 m off | PARTIAL | **Mission completed**, +88,216 Cr. Stayed at 14,000 ft although ATC and the Mission Step wanted 15,000 (fixed in the air). Turned round on the runway by itself |
 
 ## 3. Career features
 

@@ -1391,7 +1391,7 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 cockpit.release_brake()
             if driver is not pilot:
                 driver.hold = radio.hold
-                driver.things = taxi.things_around(driver.ground, sim.around, state.lat, state.lon)
+                driver.things = taxi.things_around(driver.ground, sim.around, state.lat, state.lon, math.hypot(state.ve, state.vn))
                 if time.monotonic() - looked > 1.0:
                     looked = time.monotonic()
                     sim.look_around(6000)

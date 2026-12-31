@@ -83,13 +83,17 @@ def size(span, title=""):
     return next((m for name, m in SMALL.items() if title.startswith(name)), UNKNOWN)
 
 
-def things_around(ground, around, lat, lon):
-    """What SimConnect.look_around() found, without ourselves."""
+def things_around(ground, around, lat, lon, speed_now=0.0):
+    """What SimConnect.look_around() found, without ourselves. speed_now: ours, m/s. The answer is a second old, and while we
+    roll it shows us where we were then: the bot braked for that, and never got faster than 8 kt."""
     here, out = ground.xy(lat, lon), []
+    old = [(math.dist(ground.xy(*o[:2]), here), o) for o in around.get(2, ()) if abs(o[2] * 0.5144 - speed_now) < 3.0]
+    gap, us = min(old, key=lambda o: o[0], default=(0.0, None))
     for found in around.values():
-        for a, b, speed, span, *title in found:
+        for one in found:
+            a, b, speed, span, *title = one
             p = ground.xy(a, b)
-            if math.dist(p, here) > 4.0:
+            if math.dist(p, here) > 4.0 and not (one is us and gap < 4.0 + 2.0 * speed_now):
                 out.append(Thing(*p, size(span, *title), speed))
     return out
 
@@ -614,6 +618,7 @@ def smooth(points, step=1.0, reach=7):
 class Taxi:
     """Drives along a way from plan(). Used like a Pilot: update(state) gives Controls until result is set."""
     FAST, SLOW = 6.0, 1.5           # m/s
+    RUNWAY = 10.0                   # the same along a runway: at Dalian the next taxiway was 1.4 km away
     SIDEWAYS, STOPPING = 0.6, 0.35  # m/s^2: in the bends, and when slowing down
     CREEP = 0.2                     # m/s^2 the propeller gives with the lever at the bottom
     TOP = 30.0                      # the most lever, percent
@@ -641,38 +646,42 @@ class Taxi:
         self.off = 0.0                  # metres beside the way now
         self.worst = 0.0                # furthest from the way, m
         self._speeds = self._speed_limits()
+        self.far = 60.0                 # m to look ahead: enough to stop in
+        if not self.big and max(self._speeds) > self.FAST:
+            self.far = 20.0 + self.RUNWAY ** 2 / (2 * self.STOPPING)
 
     def _speed_limits(self):
         w, n = self.way, len(self.way)
-        v = [self.FAST] * n
+        fast = self.FAST if self.big else self.RUNWAY
+        v = [fast if any(in_strip(p, r, 0.0) for r in self.ground.runways) else self.FAST for p in w]
         for i in range(4, n - 4):
             bend = math.radians(abs(wrap(bearing(w[i], w[i + 4]) - bearing(w[i - 4], w[i])))) / 4.0
-            v[i] = clamp(math.sqrt(self.SIDEWAYS / max(bend, 1e-4)), self.SLOW, self.FAST)
+            v[i] = clamp(math.sqrt(self.SIDEWAYS / max(bend, 1e-4)), self.SLOW, v[i])
         v[-1] = 0.0
         for i in range(n - 2, -1, -1):
             v[i] = min(v[i], math.sqrt(v[i + 1] ** 2 + 2 * self.STOPPING * math.dist(w[i], w[i + 1])))
         return v
 
     def _room(self):
-        """Metres along the way that are free of others, up to 60."""
-        for i in range(self.i, min(len(self.way), self.i + 60), 2):
+        """Metres along the way that are free of others, up to self.far."""
+        for i in range(self.i, min(len(self.way), self.i + int(self.far)), 2):
             if any(math.dist(self.way[i], (t.x, t.y)) < t.reach + self.half - 1.5 for t in self.things):
                 return i - self.i
-        return 60.0
+        return self.far
 
     def _runway_busy(self, here):
         """Metres to a runway we are about to enter while something moves fast on it or towards it."""
         fast = [t for t in self.things if t.speed > 25]
         if not fast:
-            return 60.0
+            return self.far
         for x, y, heading, length, width in self.ground.runways:
             if in_strip(here, (x, y, heading, length, width), 5.0):
                 continue
             if any(in_strip((t.x, t.y), (x, y, heading, length + 8000, 150), 0.0) for t in fast):
-                for i in range(self.i, min(len(self.way), self.i + 60), 2):
+                for i in range(self.i, min(len(self.way), self.i + int(self.far)), 2):
                     if in_strip(self.way[i], (x, y, heading, length, width), 25.0):
                         return i - self.i
-        return 60.0
+        return self.far
 
     def update(self, s):
         if self._last is None:
@@ -718,7 +727,7 @@ class Taxi:
         # Speed: the lever pushes, the brakes hold back; the propeller alone already pulls a little.
         room = min(self._room(), self._runway_busy(here) + 6.0)
         goal = max(self._speeds[self.i], 0.5) if left > 0.3 else 0.0
-        if room < 60:
+        if room < self.far:
             goal = min(goal, math.sqrt(2 * self.STOPPING * max(0.0, room - 12.0)))
         if self.hold:
             goal = 0.0

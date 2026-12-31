@@ -113,7 +113,7 @@ def main():
     g = airport()
     for hdg, x, turn, creep in ((0, 0, 5.3, 0.2), (33, 14, 5.3, 0.2), (-20, -10, 5.3, 0.2), (0, 5, 4.5, 0.0), (0, 0, 8.0, 0.35)):
         t, spot, gap, fastest, side = drive(g, Car(x, 700, hdg, turn, creep))
-        assert t.result == "parked at A" and gap < 1.5 and t.worst < 5 and fastest < 7 and side < 1.3, (hdg, turn)
+        assert t.result == "parked at A" and gap < 1.5 and t.worst < 5 and 9 < fastest < 11.5 and side < 1.3, (hdg, turn)
     # The first spot is taken: take the next. All taken: say so, and never cross the other runway.
     taken = [taxi.Thing(-265, 960, 6)]
     assert drive(g, Car(0, 700, 0), taken)[1].name == "B"
@@ -142,6 +142,27 @@ def main():
     def blocked(car, t):
         t.things = [taxi.Thing(-150, 1000, 6)]
     assert drive(g, Car(0, 700, 0), watch=blocked)[0].result == "something is in the way"
+
+    # Somebody stands on the runway we have just landed on: seen in time, although we roll faster there.
+    nearest[0] = 999.0
+    def ahead(car, t):
+        t.things = [taxi.Thing(0, 930, 6)] if car.t < 120 else []
+        if t.things:
+            nearest[0] = min(nearest[0], math.hypot(car.x, car.y - 930))
+    t, *_ = drive(g, Car(0, 500, 0), watch=ahead)
+    assert t.result.startswith("parked") and nearest[0] > 16, nearest
+
+    # What the game tells about the traffic is a second old, and shows us where we were. That is no reason to brake.
+    trail = []
+    def echo(car, t):
+        s = car.state()
+        trail.append((s.lat, s.lon, car.v / 0.5144, 38.7))
+        t.things = taxi.things_around(g, {2: [trail[max(0, len(trail) - 36)]], 5: []}, s.lat, s.lon, car.v)
+    alone, seen = drive(g, Car(0, 100, 0), span=11.8)[3], drive(g, Car(0, 100, 0), span=11.8, watch=echo)[3]
+    assert seen > alone - 0.3 > 9.0, (alone, seen)
+    here = Car(0, 700, 0).state()
+    row = [(LAT + y / 111132, LON, v, 38.7) for y, v in ((694, 12.0), (715, 12.0), (680, 0.0))]
+    assert len(taxi.things_around(g, {2: row}, here.lat, here.lon, 6.0)) == 2       # only that one is us
 
     # A runway to cross: wait while somebody lands on it, then go.
     cross = [(150.0, 900.0), (340.0, 900.0), (340.0, 930.0)]

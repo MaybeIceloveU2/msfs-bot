@@ -233,7 +233,7 @@ class Menu:
 
     def __init__(self, clock, here=True, moves="Cirrus Vision Jet G2"):
         self.clock, self.page, self.open, self.wide, self.nexts, self.moves, self.done = clock, "after", False, here, 3, moves, []
-        self.only = self.kinds = False
+        self.only = self.kinds = self.free = False
 
     @property
     def latest(self):
@@ -277,12 +277,15 @@ class Menu:
             assert hit == "Missions"
             self.page = "map"
         elif self.page == "map":
-            if hit is None:
+            if (round(x), round(y)) == (338, 208):
+                self.free = True
+            elif hit is None:
                 assert abs(x - 449) < 5 and abs(y - 258) < 5, (x, y)
                 self.open = not self.open
             elif hit == "Iters":
                 self.page = "filters"
             else:
+                assert self.free, "the tab for employees"
                 self.page = next(r for r in self.rows if r[0] == hit)
         elif self.page == "filters":
             if abs(y - 300) < 12:

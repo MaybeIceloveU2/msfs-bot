@@ -51,7 +51,9 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | ZGUL - ZUAS | Career | -80 ft/min, 0.2 m off | PASS | **Mission completed**, +119,330 Cr |
 | 12-31 | Vision Jet | VHSK - ZSQZ | Career | -117 ft/min, 0.0 m off | PASS | **Mission completed**, +172,600 Cr |
 | 12-31 | Vision Jet | RJOI - RKSW | Career | -90 ft/min, 0.0 m off | PASS | **Mission completed**, +87,839 Cr |
-| 12-31 | Vision Jet | RKTP - ZYTL | Career | -80 ft/min, 0.1 m off | PARTIAL | **Mission completed**, +132,261 Cr. Missed ATC's second altitude order and stayed 15 min at 5,900 ft until the bot was restarted (fixed); the hold-short stop was not counted at first (fixed, not yet seen in the game) |
+| 12-31 | Vision Jet | RKTP - ZYTL | Career | -80 ft/min, 0.1 m off | PARTIAL | **Mission completed**, +132,261 Cr. Missed ATC's second altitude order and stayed 15 min at 5,900 ft until the bot was restarted (fixed); the hold-short stop was not counted at first (fixed) |
+| 12-31 | Vision Jet | ZKCH - ZYYY | Career | -147 ft/min, 0.5 m off | PASS | **Mission completed**, +129,383 Cr |
+| 12-31 | Vision Jet | RKPU - RJBT | Career | -98 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +94,266 Cr. One go-around; all exits were behind the aircraft, so the bot stopped on the runway (it now turns round and drives back, seen in the game) |
 
 ## 3. Career features
 

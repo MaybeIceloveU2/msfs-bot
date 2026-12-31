@@ -1087,11 +1087,12 @@ def way_off_runway(ground, saved, code, lat, lon, hdg, span, things):
     wanted, ways = taxi.planned_spot(saved, code), []
 
     def to_parking(p, course):
-        for only in ([wanted] if wanted else []) + [None]:
-            try:
-                return taxi.plan(ground, *ground.latlon(p), course, span, things, only=only)
-            except taxi.NoWay:
-                pass
+        for find in (taxi.plan, taxi.plan_behind):
+            for only in ([wanted] if wanted else []) + [None]:
+                try:
+                    return find(ground, *ground.latlon(p), course, span, things, only=only)
+                except taxi.NoWay:
+                    pass
         return None
 
     route = taxi.game_route(saved, code, ground)

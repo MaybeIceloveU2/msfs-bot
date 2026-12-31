@@ -238,6 +238,32 @@ def plan(ground, lat, lon, heading, span, things=(), only=None):
     raise NoWay("no free parking spot can be reached without crossing another runway")
 
 
+def plan_behind(ground, lat, lon, heading, span, things=(), only=None):
+    """Like plan(), from a runway whose exits are all behind us: first turn round on it. Raises NoWay."""
+    here, half = ground.xy(lat, lon), span / 2
+    runway = next((r for r in ground.runways if in_strip(here, r, 5.0)), None)
+    if not runway or is_big(half) or runway[4] < 27.0:
+        raise NoWay("no room to turn round here")
+    if abs(wrap(runway[2] - heading)) > 90:
+        runway = (*runway[:2], (runway[2] + 180.0) % 360, *runway[3:])
+    if abs(wrap(runway[2] - heading)) > 30:
+        raise NoWay("we do not stand along the runway")
+    x, y, course, length, width = runway
+    r, h, (start, right) = min(13.0, width / 2 - 3.0), math.radians(course), along(here, runway)
+    at = lambda far, right: (x + (far - length / 2) * math.sin(h) + right * math.cos(h),
+                             y + (far - length / 2) * math.cos(h) - right * math.sin(h))
+    side = 1 if right > 0 else -1           # along one edge, a half circle, and back along the other
+    begin = min(start + 40.0, length - r - 10.0)
+    if begin < start + 20.0:
+        raise NoWay("too little runway ahead to turn round")
+    arc = [at(begin + r * math.sin(math.radians(a)), side * r * math.cos(math.radians(a))) for a in range(0, 181, 20)]
+    arc.append(at(begin - 15.0, -side * r))
+    if any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things for a, b in zip([here] + arc, arc)):
+        raise NoWay("something stands where we would turn round")
+    way, spot = plan(ground, *ground.latlon(arc[-1]), (course + 180.0) % 360, span, things, only)
+    return [here] + arc + way[1:], spot
+
+
 def take_off_end(airport, ground, name=None, wind=(0.0, 0.0)):
     """(name, runway) to take off from; the runway as in Ground.runways, but with our heading.
     name: what ATC says ("01", "20R"); without it, the best one for the wind (degrees true it comes from, kt)."""

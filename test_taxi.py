@@ -366,7 +366,44 @@ def test_pho_chau():
     return ok
 
 
+def test_exits_behind():
+    """Tajima: stopped in the middle of the 1298 m runway, every taxiway behind us: turn round on it."""
+    nodes = [(39, 664), (29, 479), (21, 305), (-33, -635), (23, 308), (26, 380), (30, 390), (38, 398), (51, 403), (86, 401),
+             (108, 405), (120, 419), (123, 438), (129, 447)]
+    paths = [(2, 1, 0), (2, 2, 1), (2, 3, 2)] + [(4, i, i + 1) for i in range(4, 13)] + [(4, 2, 4), (3, 13, 0)]
+    runway = (3.85, 14.08, 183.1, 1298.05, 27.68)
+    g, ok = taxi.Ground(LAT, LON, nodes, paths, [taxi.Spot(126, 463, 2, 6.0, 315, "parking 0")], [runway], [9]), True
+    for turn, x, y in ((15.0, -8.9, -226.0), (5.3, -8.9, -226.0), (5.3, -13.0, -226.0), (5.3, -28.0, -560.0), (5.3, -31.0, -605.0)):
+        car, widest = Car(x, y, 183.0, turn), 0.0
+        lat, lon = g.latlon((x, y))
+        try:
+            taxi.plan(g, lat, lon, car.hdg, 11.8)
+            ok = False
+        except taxi.NoWay:
+            pass
+        try:
+            way, spot = taxi.plan_behind(g, lat, lon, car.hdg, 11.8)
+        except taxi.NoWay as e:
+            print("ok  " if y < -600 else "FAIL", f"exits behind, {y + 635:.0f} m from the end: {e}")
+            ok = ok and y < -600
+            continue
+        first, _ = taxi.off_runway(g, way, runway)
+        t = taxi.Taxi(g, first, taxi.Spot(*first[-1], taxi.EXIT, 0.0, 0.0, "behind the hold line"), 11.8, log=lambda text: None)
+        while not t.result and car.t < 600:
+            c = t.update(car.state())
+            for _ in range(4):
+                car.step(c, 1 / 120)
+            if car.y < 200:
+                widest = max(widest, abs(taxi.along((car.x, car.y), runway)[1]))
+        good = t.result == taxi.ARRIVED[taxi.EXIT] and math.dist((car.x, car.y), first[-1]) < 4 and widest < 13.0 and y > -600
+        ok = ok and good
+        print("ok  " if good else "FAIL", f"exits behind, {turn} degrees/m: {t.result}, at most {widest:.1f} m from the middle, {car.t:.0f} s")
+    return ok
+
+
 if __name__ == "__main__":
+    if not test_exits_behind():
+        sys.exit(1)
     test_military()
     if not test_pho_chau():
         sys.exit(1)

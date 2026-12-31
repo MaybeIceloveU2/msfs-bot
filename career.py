@@ -413,6 +413,10 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
     worth = lambda pay: left.get(pay, SHARE * pay)
     for _ in range(16):
         w, h = page.size
+        if not wide:                    # the other tab, "Employee", has flights in borrowed aircraft for a tenth of the pay
+            page.click(338 * w / 1920, 208 * h / 1080)
+            page.sleep(3.0)
+            page.look()
         if not any(re.search(r"filters|\bcr\b", l["text"], re.I) for l in page.between(0.0, 0.24, 0.25, 0.93)):
             page.click(449 * w / 1920, 258 * h / 1080)          # opens the list
             page.sleep(4.0)

@@ -451,10 +451,17 @@ def off_runway(ground, points, runway, tail=35.0, least=12.0):
     stop = next((i for i in range(leaves, len(line)) if not in_strip(line[i], runway, 25.0)), None)
     if stop is None:
         raise NoWay("that way does not leave the runway")
+    lines = []
     for n in ground.holds:
-        i = min(range(leaves, min(len(line), leaves + 200)), key=lambda i: math.dist(line[i], ground.nodes[n]))
+        # At Gimpo the line of a slanted exit is 215 m along it: with 200 m the bot stopped in front of that line.
+        i = min(range(leaves, min(len(line), leaves + 350)), key=lambda i: math.dist(line[i], ground.nodes[n]))
         if math.dist(line[i], ground.nodes[n]) < 3.0:
-            stop = max(stop, i)
+            lines.append(i)
+    lines.sort()
+    for n, i in enumerate(lines):
+        if n and i - lines[n - 1] > 30:     # that one belongs to the next runway
+            break
+        stop = max(stop, i)
     stop = int(stop + (tail if stop + tail <= len(line) - 15 else least))
     if stop > len(line) - 15:
         raise NoWay("no room to stop between the runway and the parking spot")

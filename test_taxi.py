@@ -255,6 +255,11 @@ def test_lines():
     ok = ok and -94.0 <= short[-1][1] <= -91.0
     g.holds = [1, 4]            # two lines, 15 m apart: both count
     ok = ok and taxi.until_hold(g, inward, runway)[-1][1] <= -102.0 and taxi.off_runway(g, outward, runway)[0][-1][1] <= -106.0
+    # A line 260 m along a slanted exit counts, and one before the next runway does not.
+    far = dict(roads, points=[(0, 0), (225, -130), (260, -300)], holds=[1, 2])
+    g2 = taxi.ground_from(dict(lat=33.0, lon=130.0, runways=[]), far)
+    end = taxi.off_runway(g2, [(-300, 0), (0, 0), (225, -130), (260, -300), (260, -500)], runway)[0][-1]
+    ok = ok and -170.0 <= end[1] <= -158.0
     for way in (outward[:2], [(-300, 0), (0, 0), (0, -85)]):        # stays on it; ends too close behind it
         try:
             taxi.off_runway(g, way, runway)

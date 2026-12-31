@@ -66,6 +66,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | RKCH - RJOM | Career | -81 ft/min, 0.1 m off | PASS | **Mission completed**, about +71,000 Cr. after the fuel. Before it the bot waited twice in the hangar: a button in front of a bright window could not be read (fixed); from there to the pay by itself |
 | 12-31 | Vision Jet | RKTA - ZYTL | Career | -68 ft/min, 0.0 m off | PASS | **Mission completed**, about +70,000 Cr. after the move and the fuel. By itself from the headquarters to the pay; slow to leave the long runway (8 kt over about 2 km) |
 | 12-31 | Vision Jet | RKTP - RKNN | Career | -88 ft/min, 0.5 m off | PASS | **Mission completed**, about +95,000 Cr. after the move and the fuel. By itself from the headquarters to the pay |
+| 12-31 | Vision Jet | RKCH - RKSS | Career | -79 ft/min, 0.7 m off | PARTIAL | **Mission completed**, about +76,000 Cr. after the move and the fuel. First with the faster taxi (19 kt on the runway). Stopped in front of the hold line instead of behind it (fixed), so the last steps stayed open; driven on with a one-off script until the game counted it |
 
 ## 3. Career features
 

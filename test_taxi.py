@@ -228,8 +228,10 @@ def test_lines():
     before = {name: taxi.until_hold(g, way, runway)[-1] for name, way in
               (("into the runway", inward), ("up to the line", inward[:2] + [(0, -80)]))}
     first, rest = taxi.off_runway(g, outward, runway)
-    ok = all(-90.0 <= y <= -87.0 for _, y in before.values()) and -94.0 <= first[-1][1] <= -91.0 and rest[0] == first[-1]
+    ok = all(-90.0 <= y <= -87.0 for _, y in before.values()) and -117.0 <= first[-1][1] <= -114.0 and rest[0] == first[-1]
     ok = ok and math.dist(rest[-1], (300, -160)) < 1.0
+    short = taxi.off_runway(g, [(-300, 0), (0, 0), (0, -110)], runway)[0]        # no room for more: as near as before
+    ok = ok and -94.0 <= short[-1][1] <= -91.0
     g.holds = [1, 4]            # two lines, 15 m apart: both count
     ok = ok and taxi.until_hold(g, inward, runway)[-1][1] <= -102.0 and taxi.off_runway(g, outward, runway)[0][-1][1] <= -106.0
     for way in (outward[:2], [(-300, 0), (0, 0), (0, -85)]):        # stays on it; ends too close behind it

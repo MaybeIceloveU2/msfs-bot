@@ -412,9 +412,10 @@ def until_hold(ground, points, runway, nose=8.0, span=0.0):
     return line[:stop + 1]
 
 
-def off_runway(ground, points, runway, tail=12.0):
+def off_runway(ground, points, runway, tail=35.0, least=12.0):
     """A way from the runway to parking in two parts: until the whole aircraft is behind the painted line,
-    and the rest. Raises NoWay if it does not leave the runway or there is no room to stop behind the line."""
+    and the rest. tail: that much further (at Dalian the Career did not count a stop 12 m behind the line), or `least` where
+    there is no room. Raises NoWay if it does not leave the runway or there is no room to stop behind the line."""
     line = smooth(points)
     leaves = max((i for i, p in enumerate(line) if in_strip(p, runway, 2.0)), default=-1) + 1
     stop = next((i for i in range(leaves, len(line)) if not in_strip(line[i], runway, 25.0)), None)
@@ -424,7 +425,7 @@ def off_runway(ground, points, runway, tail=12.0):
         i = min(range(leaves, min(len(line), leaves + 200)), key=lambda i: math.dist(line[i], ground.nodes[n]))
         if math.dist(line[i], ground.nodes[n]) < 3.0:
             stop = max(stop, i)
-    stop = int(stop + tail)
+    stop = int(stop + (tail if stop + tail <= len(line) - 15 else least))
     if stop > len(line) - 15:
         raise NoWay("no room to stop between the runway and the parking spot")
     return line[:stop + 1], line[stop:]

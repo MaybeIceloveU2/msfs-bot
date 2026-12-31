@@ -129,7 +129,7 @@ def radio_window(lines):
     return paragraphs(rest, 2.3 * heights[len(heights) // 2]), options
 
 
-LETS_DOWN = re.compile(r"\bdescend\b|\bcleared\b.*\b(?:approach|land|option)\b|\bifr\b.*\bcancell?ed\b|\bcancell?ed ifr\b|"
+LETS_DOWN = re.compile(r"\bdescend\b|\bexpedite your descent\b|\bcleared\b.*\b(?:approach|land|option)\b|\bifr\b.*\bcancell?ed\b|\bcancell?ed ifr\b|"
                        r"\bcancellation (?:received|approved)\b|\bdiscretion\b|\bsquawk vfr\b|\bradar services? terminated\b|"
                        r"\bfrequency change approved\b|\b(?:enter|make|join)\b.*\b(?:downwind|base|straight)\b")
 
@@ -150,7 +150,7 @@ def interpret(text):
     wants = {}
     if re.search(r"\bgo[ -]?around\b", said):
         wants["go_around"] = True
-    m = re.search(r"\b(?:climb|descend|maintain)\b[a-z ]*?\b(\d{3,5})\b(?! *(?:knots|kts))", said)
+    m = re.search(r"\b(?:climb|descend|descent|maintain)\b[a-z ]*?\b(\d{3,5})\b(?! *(?:knots|kts))", said)
     if m:
         wants["altitude"] = float(m[1])
     m = re.search(r"\bheading\b(?: to| of)? *(\d{1,3})\b", said)
@@ -181,7 +181,8 @@ class Radio:
         self.destination = None     # its code, to pick it from the game's list of airports
         self.menu = None            # {number: answer} the game offers now; None if its radio window is closed
         self._serial = 0
-        self._heard = []            # [(when, squeezed text)]
+        self._heard = []            # [(when, squeezed text, altitude ordered in it)]
+        self._doubted = {}          # altitudes read once in words we know with another number: {altitude: when}
         self._chosen = {}           # answer -> [times chosen, when last]
         self._unseen = self._opened = 0     # readings without the radio window; times we tried to open it
         self._open_time = -99.0
@@ -290,7 +291,7 @@ class Radio:
                 elif re.search(r"\bclimb\b", text.lower()):
                     self._let_down = False
                 self._let_land = lets_land(text) or self._let_land and not re.search(r"\bgo[ -]?around\b", text.lower())
-            if not self._new(flat, now) or history:
+            if not self._new(flat, now, interpret(text).get("altitude"), history) or history:
                 continue
             if self.notes:
                 self.notes.write(f"{now:.1f}\t{text}\n")
@@ -472,13 +473,24 @@ class Radio:
         self.log(f"  bot: to ATC: {text}")
         return True
 
-    def _new(self, flat, now):
-        self._heard = [(t, f) for t, f in self._heard if now - t < 90]
-        for i, (_, old) in enumerate(self._heard):
+    def _new(self, flat, now, altitude=None, history=False):
+        """Not on the screen before. The same words with another altitude are a new order, once it was read twice:
+        "descend and maintain 2100 ft" was taken for the 5900 ft before it, and the bot stayed up there."""
+        self._heard = [h for h in self._heard if now - h[0] < 90]
+        twin = False
+        for i, (_, old, height) in enumerate(self._heard):
             if flat in old or difflib.SequenceMatcher(None, flat, old).ratio() > 0.8:
-                self._heard[i] = (now, old)     # still on the screen
+                if altitude and height and altitude != height:
+                    twin = True
+                    continue
+                self._heard[i] = (now, old, height)     # still on the screen
                 return False
-        self._heard.append((now, flat))
+        if twin and not history:
+            self._doubted = {a: t for a, t in self._doubted.items() if now - t < 20}
+            if altitude not in self._doubted:
+                self._doubted[altitude] = now
+                return False
+        self._heard.append((now, flat, altitude))
         return True
 
     def _obey(self, wants, pilot, v):

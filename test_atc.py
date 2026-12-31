@@ -78,6 +78,13 @@ for named, on, first in ((126.2, 126.2, []), (None, 126.2, []), (126.2, 118.025,
     r._tune_ground(141.0, {"frequency": 126.2 if first != [118025000] else 118.025})
     assert len(sim.sent) == len(first) + 1, (named, on, sim.sent)
 
+# Dalian: the second order differs from the first only in its number.
+assert interpret("DALIAN IRW, please expedite your descent 2100 ft.") == {"altitude": 2100} and lets_down("please expedite your descent 2100 ft.")
+r = Radio(Sim(), log=lambda *_: None)
+high, low = ((squeeze(f"DALIAN IRW, Descend and maintain {n} ft"), n) for n in (5900.0, 2100.0))
+assert [r._new(f, t, n) for t, (f, n) in enumerate((high, high, low, high, low, low, high))] == [True, False, False, False, True, False, False]
+assert [r._new(squeeze("DALIAN IRW, Descend and maintain 5000 ft"), t, 5000.0) for t in (8, 40)] == [False, False]       # misread now and then
+
 # Under instrument rules ATC hands us from station to station (menus as read at Kagoshima).
 assert interpret("Cessna 506, turn right heading 070, descend and maintain 5,000") == {"heading": 70, "altitude": 5000}
 assert interpret("fly heading 070, maintain 3,600 until established, cleared ILS runway 10 approach") == {"altitude": 3600, "own_way": True}

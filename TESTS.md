@@ -50,6 +50,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | ZGSZ - ZWAI | Career | -79 ft/min, 0.0 m off | PASS | **Mission completed**, +40,106 Cr |
 | 12-31 | Vision Jet | ZGUL - ZUAS | Career | -80 ft/min, 0.2 m off | PASS | **Mission completed**, +119,330 Cr |
 | 12-31 | Vision Jet | VHSK - ZSQZ | Career | -117 ft/min, 0.0 m off | PASS | **Mission completed**, +172,600 Cr |
+| 12-31 | Vision Jet | RJOI - RKSW | Career | -90 ft/min, 0.0 m off | PASS | **Mission completed**, +87,839 Cr |
 
 ## 3. Career features
 
@@ -66,6 +67,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | Skip to shutdown, then Ctrl+Shift+E | PASS | PASS | Twice, by the bot itself |
 | Brake with the gear when too high after the skip | PASS | PASS | VVGL, VVVH, ZSQZ |
 | Filter the mission list for VIP and take the best paid within about 1000 km | PASS | PASS | |
+| Count the cost of moving the aircraft before choosing | PASS | PASS | |
 | Read a balance above a million | PARTIAL | PASS | Windows OCR skips "1,024,806"; the commas are wiped out first |
 | "Reach ... m" ticked by the altimeter, not the true altitude | - | PASS | |
 | Skip first, then Restart, when a step is stuck before take-off | PASS | NOT TRIED | |

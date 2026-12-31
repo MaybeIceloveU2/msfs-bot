@@ -18,6 +18,7 @@ LIKE = {"I": "IL", "1": "IL", "0": "O", "5": "S", "8": "B", "Q": "QO"}
 VK_PLUS = 0x6B
 VIEW = 35.0             # km, the length of the map's scale: about 1000 km around the aircraft are in sight
 ZOOM = 1.2              # one step makes the scale longer or shorter by so much
+SHARE = 0.6             # of what a mission offers is about what it pays after the skips
 DEAR = 0.2              # of what a mission pays, for moving the aircraft to it
 RESTARTS = 3            # in one mission; more than that and something else is wrong
 
@@ -113,7 +114,13 @@ def look_after(page, log=print):
     page.look()
     if not page.spot("fly", 0.8) or not page.spot("m?anage aircraft"):
         return False
-    needed = (kilos(page.between(0.8, 1.0, 0.7)) or [0])[0]
+    needed = 0
+    for _ in range(4):          # once read as 0, and then nothing would have been filled up
+        needed = (kilos(page.between(0.8, 1.0, 0.7)) or [0])[0]
+        if needed:
+            break
+        page.sleep(1.5)
+        page.look()
     page.press("m?anage aircraft", wait=4.0)
     _maintain(page, log)
     _fill_up(page, needed, log)
@@ -343,6 +350,11 @@ def offers(page):
     return sorted(found, reverse=True)
 
 
+def moving_cost(page):
+    """What the page of a mission asks for moving the aircraft there; 0 if it is there."""
+    return next((credits(l["text"]) for l in page.lines if re.search("transfer cost", l["text"], re.I)), None) or 0
+
+
 def why_not(page, airport, pay):
     """The page of a mission: why our aircraft should not take it, or None. airport: SimConnect.airport."""
     codes = [re.sub(r"[^A-Z0-9]", "", w) for l in sorted(page.between(0.0, 0.3, 0.6, 0.67), key=lambda l: l["x"]) for w in l["text"].split()]
@@ -358,7 +370,7 @@ def why_not(page, airport, pay):
         long = max(r["length"] for r in there["runways"])
         if long < enough * (1.0 + there["alt"] / 3000.0):
             return f"{code} has only {long:.0f} m of runway"
-    cost = next((credits(l["text"]) for l in page.lines if re.search("transfer cost", l["text"], re.I)), None)
+    cost = moving_cost(page)
     if cost and cost > pay * DEAR:
         return f"moving the aircraft there costs {cost:,} credits"
     if not page.spot("accept mission", 0.9):
@@ -397,8 +409,9 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
     """From the headquarters to the page of an accepted mission with the VIP sign, with our aircraft on the spot."""
     if not page.press("missions", 0.5, wait=15.0):
         raise Trouble("the headquarters cannot be read")
-    refused, wide = set(), False
-    for _ in range(12):
+    refused, wide, left = set(), False, {}      # left: what is left of an offer after the move, once its page was seen
+    worth = lambda pay: left.get(pay, SHARE * pay)
+    for _ in range(16):
         w, h = page.size
         if not any(re.search(r"filters|\bcr\b", l["text"], re.I) for l in page.between(0.0, 0.24, 0.25, 0.93)):
             page.click(449 * w / 1920, 258 * h / 1080)          # opens the list
@@ -412,12 +425,13 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
             page.sleep(5.0)
             page.look()
             wide = True
-        best = next((o for o in offers(page) if o[1] not in refused), None)
+        best = max((o for o in offers(page) if o[1] not in refused), key=lambda o: worth(o[0]), default=None)
         if not best:                    # a wider map shows more of them
             page.key(VK_MINUS)
             page.sleep(6.0)
             page.look()
             continue
+        seen = offers(page)
         pay, title, x, y = best
         page.click(x, y)
         page.sleep(10.0)
@@ -429,6 +443,18 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
             page.sleep(2.0)
             page.look()
             why = why_not(page, airport, pay)
+        if not why and pay not in left and len(left) < 4:
+            others = [worth(o[0]) for o in seen if o[1] not in refused and o[0] != pay]
+            left[pay] = SHARE * pay - moving_cost(page)
+            if others and left[pay] < max(others):      # come back to it if the others are no better
+                log(f"{title}, {pay:,} credits, but {moving_cost(page):,} for moving there: looking at the next")
+                page.key(VK_ESCAPE)
+                page.sleep(6.0)
+                page.key(VK_R)
+                page.sleep(5.0)
+                page.look()
+                wide = False
+                continue
         if not why:
             log(f"next mission: {title}, {pay:,} credits")
             page.press("accept mission", 0.9, wait=12.0)
@@ -457,7 +483,13 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
                         break
                     page.sleep(3.0)
                     page.look()
-            if not page.spot("fly", 0.8) or not any(re.search(aircraft, l["text"], re.I) for l in page.between(0.75, 1.0, 0.0, 0.4)):
+            for _ in range(10):         # one bad reading, and the paid move was for nothing
+                ready = page.spot("fly", 0.8) and any(re.search(aircraft, l["text"], re.I) for l in page.between(0.75, 1.0, 0.0, 0.4))
+                if ready:
+                    break
+                page.sleep(2.0)
+                page.look()
+            if not ready:
                 raise Trouble("the accepted mission does not show our aircraft")
             return True
         log(f"not {title}: {why}")

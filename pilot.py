@@ -139,7 +139,7 @@ class Pilot:
     SINK = 560.0                # ft/min to plan the descent with; the autopilot may use 700
     STEEP_IFR = 200.0           # ft per km to come down with when ATC leads
     STEP = 150.0                # the same, to be below the route's altitude limits in time
-    OVER_HILLS = 2000.0         # ft to stay above the highest ground seen around the airport, where no ATC gives the altitude
+    OVER_HILLS = 1000.0, 2000.0     # ft to stay above the highest ground seen around the airport, where no ATC gives the altitude
     SLOWING = 3000.0            # m to lose the cruising speed in before the last turn
     FLOAT, BRAKES_AFTER = 3.0, 1.0      # s from the aim point to the touchdown, and from there to working brakes
     SPARE = 1.15                # the runway must be this much longer than what we work out
@@ -244,12 +244,27 @@ class Pilot:
             self._ap_rest = s.t + 20.0
         if self.phase not in ("CIRCUIT", "CRUISE") or s.agl < 400 or s.t < self._ap_rest or not hasattr(self, "_track"):
             return None
-        crab = clamp(wrap(s.hdg - math.degrees(math.atan2(s.ve, s.vn))), -25.0, 25.0)
         # Climb no steeper than the engine can hold the climb speed; high up that is not much.
         over, dt = s.ias - self.ac.climb, clamp(s.t - self._rate_t, 0.0, 0.5)
         self._rate, self._rate_t = clamp(self._rate + 3.0 * over * dt, 100.0, 900.0), s.t
         up = clamp(self._rate + 60.0 * over, 0.0, 900.0)
-        return Target((self._track + crab) % 360, self._alt_goal, up, nav=self._by_gps(s))
+        return Target(self._heading_for(s, self._track), self._alt_goal, up, nav=self._by_gps(s))
+
+    WIND_SETTLE = 20.0          # s
+    _wind = None                # m/s towards north and east, and the time
+
+    def _heading_for(self, s, track):
+        """The heading that gives this track in the wind. From the angle between nose and track of this moment it would change
+        with every turn: with 20 kt on the nose at Shenyang the autopilot chased it 25 degrees to either side."""
+        air, a = max(s.tas * KT, 20.0), math.radians(s.hdg)
+        now = s.vn - air * math.cos(a), s.ve - air * math.sin(a)
+        if self._wind is None or s.t - self._wind[2] > 60.0:
+            self._wind = (*now, s.t)
+        k = min(1.0, (s.t - self._wind[2]) / self.WIND_SETTLE)
+        self._wind = (*(w + k * (n - w) for w, n in zip(self._wind, now)), s.t)
+        a = math.radians(track)
+        across = self._wind[1] * math.cos(a) - self._wind[0] * math.sin(a)      # towards the right of the track
+        return (track - math.degrees(math.asin(clamp(across / air, -0.5, 0.5)))) % 360
 
     def _by_gps(self, s):
         """NAV as long as we are under way: not on a heading from ATC, and not for the last turns before the landing.
@@ -347,7 +362,7 @@ class Pilot:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: below " + ("the safe altitude of this route" if self.m.safe_alt else "the cruising altitude that was chosen"))
         if (self._descended or not self.m.destination) and self.m.firm_circuit and alt < self.alt0 + self.m.pattern_height - 50:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: below the circuit height that was chosen")
-        hills = max((g for _, g in self._hills), default=-9999.0) + self.OVER_HILLS
+        hills = self._clear_of_hills()[1]
         if self.phase == "CIRCUIT" and self.go_arounds and alt < hills:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: too low over the hills here")
         if abs(alt - self.pattern_alt) < 50:
@@ -501,6 +516,12 @@ class Pilot:
         self._rejoin(s)
         self.log(f"  on the way to the destination, {math.hypot(*self._to_xy(s.lat, s.lon)) / 1000:.0f} km")
 
+    def _clear_of_hills(self):
+        """(highest ground seen, the lowest altitude to fly over it), ft. Not so far above low hills: with 2,000 ft
+        over the 420 ft of Shenyang the circuit was so high that the final began 16 km out."""
+        highest = max((g for _, g in self._hills), default=-9999.0)
+        return highest, highest + clamp(4.0 * (highest - self.alt0), *self.OVER_HILLS)
+
     def _above_the_hills(self, s):
         """Stay well above the highest ground seen around here: where one hill was, the next may be higher (at Changnyeong
         the hills began at 1100 ft, and the mountain behind them was too steep to climb over once it was below us)."""
@@ -512,10 +533,10 @@ class Pilot:
         self._hills = [(p, g) for p, g in self._hills if math.dist(p, here) < 10000.0]
         if ground > self.alt0 + 300.0:
             self._hills.append((here, ground))
-        need = max((g for _, g in self._hills), default=-9999.0) + self.OVER_HILLS
+        highest, need = self._clear_of_hills()
         if need > self.pattern_alt + 50.0:
             self.pattern_alt = need + 300.0         # not again for every few feet
-            self.log(f"[{s.t - self.t0:6.0f}s]   hills up to {need - self.OVER_HILLS:.0f} ft here: up to {self.pattern_alt:.0f} ft")
+            self.log(f"[{s.t - self.t0:6.0f}s]   hills up to {highest:.0f} ft here: up to {self.pattern_alt:.0f} ft")
             self._rejoin(s)
 
     def _measure_runway(self, s):

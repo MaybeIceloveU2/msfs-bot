@@ -302,11 +302,15 @@ class SmallJetPilot(JetPilot):
     STEER = 0.4                 # the nosewheel of the Vision Jet turns it by 20 degrees/s with half a pedal at 11 kt
 
     _asked = 0.0                # kt, the speed held now, on its way to the one wanted
+    _aimed = 0.0                # and the one wanted a moment ago
 
     def _hold_speed(self, s, dt, target):
         """Slow down little by little: when the speed wanted fell from 94 to 82 kt with full flaps, the engine went to idle
         and came back too late, at 75 kt. At Beihai it fell to 72.5 for 79: what is asked must not follow the speed down."""
-        self._asked = target if target >= self._asked else max(target, min(self._asked, s.ias + 4.0) - self.SLOW_DOWN * dt)
+        if target < self._aimed - 1.0:
+            self._asked = min(self._asked, s.ias + 4.0)     # only where a slower stretch begins: later it would follow the speed down
+        self._aimed = target
+        self._asked = target if target >= self._asked else max(target, self._asked - self.SLOW_DOWN * dt)
         kept = self._thr_int
         super()._hold_speed(s, dt, self._asked)
         if self._pushes_itself(s, dt):

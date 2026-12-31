@@ -33,6 +33,8 @@ class Game:
     def latest(self):
         return int(self.clock.now / 0.6), self.lines(), (1920, 1080)
 
+    blind = False       # the figures cannot be read while filling up for the first time
+
     def go(self, page):
         self.page, self.changed = page, self.clock.now
 
@@ -46,7 +48,7 @@ class Game:
             return rows + [line("• Good", 1341, 418 + 35 * n) for n in range(7)] + ([line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page in ("fuel", "filling", "fuel pay"):
             shown = self.have if self.page == "fuel" else self.wish
-            return [line("uel and Payload", 412, 187), line("" if self.red and self.page == "fuel" else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line(f"2,{shown - 344:03d} kg", 1289, 638),
+            return [line("uel and Payload", 412, 187), line("" if self.red and self.page == "fuel" or self.blind and self.page == "filling" and self.wish != self.have and not self.paid else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line(f"2,{shown - 344:03d} kg", 1289, 638),
                     line("/ 2,722 kg", 1300, 681), line("Manage Fuel" if self.page == "fuel" else "Refuel", 105, 935)] + ([line("Refuel?", 637, 391), line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page == "film":
             if self.clock.now - self.changed > 60:
@@ -132,6 +134,9 @@ assert career.look_after(page, quiet) and not g.paid                            
 g, page = game(red=True)[:2]
 assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"] and 468 <= g.have <= 520, (g.page, g.paid, g.have)
 assert "only" in refuses(career.look_after, game(needed=850)[1], quiet)
+g, page = game(have=360, needed=450)
+g.blind = True
+assert career.look_after(page, quiet) and g.paid == ["fuel", "fuel"] and 640 <= g.have <= 710, (g.paid, g.have)       # stopped too early: once more
 g, page = game(engine="Worn", have=560)
 assert career.look_after(page, quiet) and g.paid == ["care"]
 g, page = game(check="in 50 min", have=560)
@@ -208,8 +213,9 @@ state = lambda **k: types.SimpleNamespace(**{**dict(t=500.0, lat=19.0, lon=105.6
 pilot = lambda phase="CIRCUIT": types.SimpleNamespace(phase=phase, ac=types.SimpleNamespace(approach=80.0))
 offered = types.SimpleNamespace(skip="descent", waiting=lambda now: False)
 def tries(steps=offered, phase="CIRCUIT", **k):
-    pressed = []
-    Round().watch(state(**k), pilot(phase), steps, lambda: pressed.append(1) or True, 1000.0, quiet)
+    pressed, r = [], Round()
+    for now in (1000.0, 1015.0, 1030.0):
+        r.watch(state(**k), pilot(phase), steps, lambda: pressed.append(1) or True, now, quiet)
     return len(pressed)
 assert tries() == 1 and tries(on_ground=True) == tries(agl=800.0) == tries(ias=60.0) == tries(bank=25.0) == tries(phase="FINAL") == 0
 assert tries(types.SimpleNamespace(skip=None, waiting=lambda now: False)) == tries(types.SimpleNamespace(skip="takeoff", waiting=lambda now: False)) == 0
@@ -217,7 +223,7 @@ assert tries(types.SimpleNamespace(skip="descent", waiting=lambda now: True)) ==
 r, pressed = Round(), []
 for n in range(200):
     r.watch(state(t=500.0 + n, lat=19.0 + 0.001 * n), pilot(), offered, lambda: pressed.append(n) or True, 1000.0 + n, quiet)
-assert pressed == [0, 40, 80]                                                           # not for ever
+assert pressed == [20, 60, 100]                                                         # not for ever
 try:
     r.watch(state(t=702.0, lat=20.9), pilot(), offered, lambda: 1 / 0, 1202.0, quiet)
     raise SystemExit("did not notice that the game had moved us")
@@ -225,6 +231,13 @@ except Again:
     assert r.skipped
 r.watch(state(t=703.0, lat=20.9), pilot(), offered, lambda: 1 / 0, 1303.0, quiet)       # skipped once, never again
 Round().watch(state(lat=30.0), pilot("FINAL"), offered, lambda: 1 / 0, 1.0, quiet)
+
+# ATC comes in with a clearance while the skip is offered: answer first, then 20 quiet seconds.
+r, pressed = Round(), []
+for n in range(60):
+    asks = types.SimpleNamespace(skip="descent", waiting=lambda now: 15 <= n < 25)
+    r.watch(state(), pilot(), asks, lambda: pressed.append(n) or True, 1000.0 + n, quiet)
+assert pressed == [45], pressed
 
 # "Climb to 4550m" while the game's plan says 14,000 ft: up to 15,000, asked for once.
 steps, orders, r = Steps(lambda: True, quiet), [], Round()

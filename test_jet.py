@@ -382,9 +382,31 @@ class VisionSim(JetSim):
             super().event(name, value)
 
 
-def in_the_small_cockpit(near):
+class LazySim(VisionSim):
+    """Its autopilot banks slowly and too far, as the real one did in the wind at Shenyang."""
+    weaves, side, slew = 0, 0, 0.0
+
+    def __init__(self):
+        super().__init__()
+        self.plane.we, self.plane.wn = wind(200.0, 25.0)
+        bank = self.robot._hold_bank
+
+        def slowly(s, dt, target):
+            self.slew += clamp(clamp(2.0 * target, -28.0, 28.0) - self.slew, -4.0 * dt, 4.0 * dt)
+            bank(s, dt, self.slew)
+        self.robot._hold_bank = slowly
+
+    def fly_itself(self, dt):
+        super().fly_itself(dt)
+        b = self.plane.state().bank
+        now = (b > 12) - (b < -12) if self.panel["ap_master"] else 0
+        if now and now != self.side:
+            self.weaves, self.side = self.weaves + 1, now
+
+
+def in_the_small_cockpit(near, windy=False):
     """The whole of fly.py with the Vision Jet."""
-    sim, log = VisionSim(), io.StringIO()
+    sim, log = LazySim() if windy else VisionSim(), io.StringIO()
     fly_py.time = types.SimpleNamespace(monotonic=lambda: sim.clock, sleep=sim.tick, strftime=lambda f: "flight-test.csv")
     info = dict(title="Vision Jet", engines=1, engine_type=fly_py.JET, retractable=1, vs1=86, span=11.7, running=1.0, on_runway=1.0, max_weight=2740.0)
     cockpit = fly_py.Cockpit(sim, info, locked=True)
@@ -399,8 +421,10 @@ def in_the_small_cockpit(near):
     ok = ("landed and stopped" in text and down[0] > -300 and abs(down[2]) < 6 and not sim.plane.nose_first and pilot.go_arounds == 0
           and sim.ap_time > 60 and sim.moved[fly_py.FLAP_LEVER] >= {0.0, 1.0, 2.0} and sim.moved[fly_py.GEAR_LEVER] == {0.0, 1.0}
           and sim.levers[fly_py.GEAR_LEVER] == 1.0 and sim.plane.flap > 1.9)
-    return (f"in the small cockpit{', near' if near else ''}", ok, f"touchdown {down[0]:.0f} ft/min, {down[1]:.0f} m along, {down[2]:+.1f} m off, "
-            f"autopilot {sim.ap_time:.0f} s, {sim.plane.t / 60:.0f} min, levers {[sorted(v) for v in sim.moved.values()]}", text.splitlines())
+    if windy:
+        ok = "landed and stopped" in text and pilot.go_arounds == 0 and sim.weaves <= 7        # 13 before
+    return (f"in the small cockpit{', near' if near else ', windy' if windy else ''}", ok, f"touchdown {down[0]:.0f} ft/min, {down[1]:.0f} m along, {down[2]:+.1f} m off, "
+            f"autopilot {sim.ap_time:.0f} s, {f"{sim.weaves} weaves, " if windy else ""}{sim.plane.t / 60:.0f} min, levers {[sorted(v) for v in sim.moved.values()]}", text.splitlines())
 
 
 class HillPlane(JetPlane):
@@ -618,7 +642,7 @@ def main():
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
             whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(in_the_hills), pool.submit(waiting), pool.submit(by_the_route)]
-            whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, n) for n in (False, True)]
+            whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, *a) for a in ((False,), (True,), (False, True))]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:
         print(f"{'ok  ' if ok else 'FAIL'} {name:20} {text}")

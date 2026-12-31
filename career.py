@@ -37,6 +37,7 @@ class Again(Exception):
 
 class Round:
     """What has happened in this mission so far. It outlives each taking over."""
+    QUIET = 20.0            # s, to let ATC finish before the skip to the descent
 
     def __init__(self, restarts=0):
         self.restarts = restarts
@@ -44,6 +45,7 @@ class Round:
         self.skipped = False    # we are past it
         self.landed = False     # from then on never Restart: the mission is as good as done
         self.asked = -99.0
+        self.quiet = None       # since when the skip is offered and nobody wants an answer
         self.last = None
         self.climb = 0.0        # ft, the last step "Climb to" that we followed
 
@@ -58,7 +60,14 @@ class Round:
             # The game's plan said 14,000 ft, ATC and the Mission Step 15,000: the skip is not offered before that step is ticked.
             self.climb = high
             pilot.assign_altitude(math.ceil((high + 50.0) / 500.0) * 500.0)
-        if (self.skipped or steps.skip != "descent" or self.skips >= 3 or now - self.asked < 40.0 or steps.waiting(now) or state.on_ground
+        if steps.skip != "descent" or steps.waiting(now):
+            self.quiet = None
+            return
+        self.quiet = now if self.quiet is None else self.quiet
+        # On the way to Shenyang ATC gave the IFR clearance while we skipped. After that no Enter could answer it.
+        if now - self.quiet < self.QUIET:
+            return
+        if (self.skipped or self.skips >= 3 or now - self.asked < 40.0 or state.on_ground
                 or state.agl < 1500 or state.ias < pilot.ac.approach + 10 or abs(state.bank) > 15 or pilot.phase not in ("CLIMB", "CIRCUIT", "CRUISE")):
             return
         if skip():
@@ -115,6 +124,10 @@ def kilos(lines, unit="kg"):
     return [int(re.sub(r"\D", "", m[1])) for m in found if m]
 
 
+class TooLittle(Trouble):
+    """The tank could not be filled far enough."""
+
+
 def look_after(page, log=print):
     """On the page of a mission we have accepted: maintenance, fuel, and then "Fly". False if that page is not shown."""
     page.look()
@@ -167,8 +180,21 @@ def _maintain(page, log):
 
 
 def _fill_up(page, needed, log):
+    """Three times at most: when a figure cannot be read, it stops with too little in the tank."""
+    for left in (2, 1, 0):
+        try:
+            return _fill(page, needed, log)
+        except TooLittle:
+            if not left:
+                raise
+            log("  that is too little: filling up once more")
+            page.sleep(3.0)
+            page.look()
+
+
+def _fill(page, needed, log):
     """Half as much again as the mission needs, as long as there is weight left for the passengers."""
-    if not page.press("f?uel and payload"):
+    if not page.spot("manage fuel") and not page.press("f?uel and payload"):
         raise Trouble("the fuel page is not there")
 
     def tank():
@@ -209,7 +235,7 @@ def _fill_up(page, needed, log):
         now = tank() or now
     log(f"fuel: {now[0]} of {full} kg, the mission needs {needed}")
     if now[0] < needed:
-        raise Trouble(f"only {now[0]} kg of fuel for a mission that needs {needed}")
+        raise TooLittle(f"only {now[0]} kg of fuel for a mission that needs {needed}")
 
 
 def cut_scene(lines, size):

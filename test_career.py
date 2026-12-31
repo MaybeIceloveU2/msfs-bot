@@ -222,7 +222,7 @@ Round().watch(state(lat=30.0), pilot("FINAL"), offered, lambda: 1 / 0, 1.0, quie
 class Menu:
     """The pages from the end of a mission to the hangar of the next, with the texts as they were read in the game."""
     error = None
-    rows = [("Commodity transport for Yen Bai", 264840, "VVAA", 0), ("Private Transfer #TAH1710- Hanoi - OPEN", 181320, "VVPO", 7170),
+    rows = [("Commodity transport for Yen Bai", 264840, "VVAA", 0), ("VIP taxi flight #TAH1710- Hanoi - LAST CA", 181320, "VVPO", 7170),
             ("Private Charter #TAH8010- Nanning - CHECK-IN", 190390, "SHRT", 0), ("Private Charter #TAH2410- Guangzhou - FLIGHT", 195000, "VVFA", 91260)]
 
     def __init__(self, clock, here=True, moves="Cirrus Vision Jet G2"):

@@ -314,8 +314,8 @@ def offers(page):
     """The missions with the VIP sign in the opened list, the best paid first: [(credits, title, x, y)]."""
     found = []
     for line in page.between(0.0, 0.24, 0.29, 0.93):
-        if re.search(r"private\s*(transfer|charter)", line["text"], re.I):
-            pay = [credits(l["text"]) for l in page.between(0.08, 0.22) if 15 < l["y"] - line["y"] < 50 and credits(l["text"])]
+        if re.search(r"private\s*(transfer|charter)|\bv[il1]p\b|#\s?[A-Z]{3}\d{3}", line["text"], re.I):     # freight has no flight number
+            pay = [credits(l["text"]) for l in page.between(0.0, 0.22) if 15 < l["y"] - line["y"] < 50 and credits(l["text"])]
             if pay:
                 found.append((pay[0], line["text"], (line["x"] + line["r"]) / 2, line["y"] + line["h"] / 2))
     return sorted(found, reverse=True)
@@ -366,6 +366,12 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
         page.sleep(10.0)
         page.look()
         why = why_not(page, airport, pay)
+        for _ in range(4):          # clouds move behind the text: the best paid one was refused for that
+            if not why or "read" not in why:
+                break
+            page.sleep(2.0)
+            page.look()
+            why = why_not(page, airport, pay)
         if not why:
             log(f"next mission: {title}, {pay:,} credits")
             page.press("accept mission", 0.9, wait=12.0)

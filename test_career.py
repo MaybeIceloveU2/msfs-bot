@@ -233,6 +233,7 @@ class Menu:
 
     def __init__(self, clock, here=True, moves="Cirrus Vision Jet G2"):
         self.clock, self.page, self.open, self.wide, self.nexts, self.moves, self.done = clock, "after", False, here, 3, moves, []
+        self.only = self.kinds = False
 
     @property
     def latest(self):
@@ -247,11 +248,14 @@ class Menu:
             return [line("Mission Payout", 590, 286), line("Total income 134,940 Cr.", 1374, 421), line("Next", 1613, 1026)]
         if self.page == "hq":
             return top + [line("Missions", 1314, 722), line("Certification", 63, 725), line("Companies", 719, 728), line("-60,078 Cr.", 718, 935)]
+        if self.page == "filters":
+            return top + [line("Filters (1)" if self.only else "Filters", 33, 293), line("Specializations", 69, 443)] + (
+                [line("Cargo Transport - Medium", 69, 618), line("Charter Service - Private", 69, 661)] if self.kinds else [])
         if self.page == "map":
             found = [line("Missions", 27, 248)] + top
             if self.open:
-                found.append(line("Iters", 48, 293))
-                for n, (title, pay, _, _) in enumerate(self.rows if self.wide else self.rows[:1]):
+                found.append(line("Filters (1)" if self.only else "Iters", 48, 293))
+                for n, (title, pay, _, _) in enumerate([r for r in self.rows if "#" in r[0] or not self.only] if self.wide else self.rows[:1]):
                     found += [line(title, 65, 338 + 76 * n), line("@ 45min", 66, 369 + 76 * n), line(f"{pay:,}Cr.", 241, 370 + 76 * n)]
             return found
         if isinstance(self.page, tuple):
@@ -276,8 +280,18 @@ class Menu:
             if hit is None:
                 assert abs(x - 449) < 5 and abs(y - 258) < 5, (x, y)
                 self.open = not self.open
+            elif hit == "Iters":
+                self.page = "filters"
             else:
                 self.page = next(r for r in self.rows if r[0] == hit)
+        elif self.page == "filters":
+            if abs(y - 300) < 12:
+                self.page = "map"
+            elif hit == "Specializations":
+                self.kinds = True
+            else:
+                assert hit is None and self.kinds and abs(x - 435) < 5 and abs(y - 670) < 15, (hit, x, y)
+                self.only = True
         elif isinstance(self.page, tuple):
             assert hit == "Accept Mission"
             self.page = "move" if self.page[3] else "hangar"
@@ -288,7 +302,7 @@ class Menu:
 
     def key(self, vk):
         if vk == career.VK_ESCAPE:
-            self.page, self.open = "map", False
+            self.page, self.open, self.wide = "map", False, False
         elif vk == career.VK_MINUS:
             self.wide = True
         return True
@@ -303,11 +317,15 @@ for here in (True, False):
     g, page = menu(here=here)
     assert career.headquarters(page, quiet) == 179905 and g.page == "hq"
     assert career.next_mission(page, g.airport, log=quiet) and g.page == "hangar" and "7,170 cr." in g.done
-    assert not any("Commodity" in (d or "") for d in g.done), g.done                    # no cargo
+    assert not any("Commodity" in (d or "") for d in g.done) and g.only, g.done         # no cargo
 g, page = menu(moves="Cessna 208B Grand Caravan")
 career.headquarters(page, quiet)
 assert "another aircraft" in refuses(career.next_mission, page, g.airport, "vision jet", quiet) and "7,170 cr." not in g.done
+for scale, key, steps in (("6.67 km", career.VK_MINUS, 9), ("33.76 km", career.VK_MINUS, 0), ("234.96 km", career.VK_PLUS, 10), ("", career.VK_MINUS, 9)):
+    assert career.zooming(types.SimpleNamespace(between=lambda *a: [line(scale, 1822, 1022)])) == [key] * steps, scale
 assert career.credits("@ 181,320Cr.") == 181320 and career.credits("in 24 hr") is None
+assert career.balance("SomePilot#3856 1 024 806 cr.") == 1024806 == career.balance("SomePilot#3856 1 024806 cr") == career.balance("SomePilot#3856 1,024,806 cr.") and career.balance("Pilot#38 732,876 cr.") == 732876
+assert career.balance("SomePilot#3856 cr.") is None
 assert SkipKey.HOLD > 3
 page = [line("Mission Failed", 120, 120), line("You crashed your aircraft.", 120, 295), line("Next", 132, 665)]
 assert career.failed((1, page, (1920, 1080))) == "You crashed your aircraft." and not career.failed(None) and not career.failed((1, page[1:], (1920, 1080)))

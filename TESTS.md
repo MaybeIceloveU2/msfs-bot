@@ -42,6 +42,14 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | ZGBH - ZLUU | Career | -93 ft/min, 0.1 m off | FAIL | Landed well, then "You crashed your aircraft" while taxiing to the stand |
 | 12-31 | Vision Jet | ZGGG - ZJHK | Career | -79 ft/min, 0.4 m off | PARTIAL | **Mission completed**, +86,084 Cr. One go-around (came in too high; fixed). Bot restarted by hand on the ground |
 | 12-31 | Vision Jet | ZSUU - ZGZH | Career | -97 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +75,252 Cr in 31 min. Bot restarted once in the air (altitude step not ticked; fixed) |
+| 12-31 | Vision Jet | ZGUU - ZGUL | Career | -83 ft/min, 0.0 m off | PASS | **Mission completed**, +44,371 Cr |
+| 12-31 | Vision Jet | ZGZH - VVGL | Career | -93 ft/min, 0.0 m off | PASS | **Mission completed**, +122,917 Cr |
+| 12-31 | Vision Jet | VVCO - ZGZJ | Career | -94 ft/min, 0.0 m off | PASS | **Mission completed**, +134,451 Cr. By itself from the headquarters to the pay |
+| 12-31 | Vision Jet | ZJHK - ZWUU | Career | none | FAIL | Skipped before the taxi clearance was read back; take-off clearance never came, Restart hung the game. Lost 28,017 Cr. Fixed |
+| 12-31 | Vision Jet | VVKP - VVVH | Career | -87 ft/min, 0.0 m off | PARTIAL | **Mission completed**, +76,568 Cr. Bot restarted once in the air (it had learnt wrong controls; fixed) |
+| 12-31 | Vision Jet | ZGSZ - ZWAI | Career | -79 ft/min, 0.0 m off | PASS | **Mission completed**, +40,106 Cr |
+| 12-31 | Vision Jet | ZGUL - ZUAS | Career | -80 ft/min, 0.2 m off | PASS | **Mission completed**, +119,330 Cr |
+| 12-31 | Vision Jet | VHSK - ZSQZ | Career | -117 ft/min, 0.0 m off | PASS | **Mission completed**, +172,600 Cr |
 
 ## 3. Career features
 
@@ -56,7 +64,9 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | "Cancel IFR" step after the skip | - | FAIL | The game keeps the radio on the departure airport, so Enter does nothing. The bot flies on |
 | Taxi to a military stand | PASS | FAIL | Followed the line within 0.5 m, but hit something not on the map. Cause not proven |
 | Skip to shutdown, then Ctrl+Shift+E | PASS | PASS | Twice, by the bot itself |
-| Brake with the gear when too high after the skip | PASS | NOT TRIED | |
+| Brake with the gear when too high after the skip | PASS | PASS | VVGL, VVVH, ZSQZ |
+| Filter the mission list for VIP and take the best paid within about 1000 km | PASS | PASS | |
+| Read a balance above a million | PARTIAL | PASS | Windows OCR skips "1,024,806"; the commas are wiped out first |
 | "Reach ... m" ticked by the altimeter, not the true altitude | - | PASS | |
 | Skip first, then Restart, when a step is stuck before take-off | PASS | NOT TRIED | |
 | Press buttons when the game has left full screen | - | PASS | ALT+Enter had been sent by accident (Enter during a skip); now one key at a time |

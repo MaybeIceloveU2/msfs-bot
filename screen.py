@@ -145,6 +145,40 @@ def radio_area(lines, size):
     return x, y, min(int(510 * k), size[0] - x), min(int(610 * k), size[1] - y)
 
 
+def balance_area(lines, size):
+    """Where a balance of a million credits and more stands: Windows' text recognition skips "1,024,806" and reads only "cr."."""
+    for l in lines:
+        if l["y"] < 0.06 * size[1] and l["x"] > 0.6 * size[0] and re.search(r"\bcr\b\W*$", l["text"], re.I) and not re.search(r"[,.]\s?\d{3}\s*cr\b", l["text"], re.I):
+            x, y = max(0, l["x"] - 12), max(0, l["y"] - 14)
+            return x, y, min(l["r"] + 12, size[0]) - x, l["h"] + 28
+    return None
+
+
+def wipe_commas(path):
+    """Take the commas out of a small picture of light text on dark: without them the number is read."""
+    with open(path, "r+b") as f:
+        data = bytearray(f.read())
+        width, height = struct.unpack_from("<ii", data, 18)
+        at = lambda x, y: 54 + 4 * ((height - 1 - y) * width + x)
+        light = [[y for y in range(height) if min(data[at(x, y):at(x, y) + 3]) > 150] for x in range(width)]
+        rows = [y for column in light for y in column]
+        if not rows:
+            return
+        low = min(rows) + 0.6 * (max(rows) - min(rows))
+        start = None
+        for x in range(width + 1):
+            if x < width and light[x]:
+                start = x if start is None else start
+            elif start is not None:
+                if min(y for column in light[start:x] for y in column) > low:
+                    for k in range(max(0, start - 2), min(width, x + 2)):
+                        for y in range(int(low), height):
+                            data[at(k, y):at(k, y) + 4] = data[at(k, 1):at(k, 1) + 4]
+                start = None
+        f.seek(0)
+        f.write(data)
+
+
 class Locked(OSError):
     """No file can be written for the picture just now."""
 
@@ -206,6 +240,15 @@ class Reader:
                 answer = [l for l in answer if not (x <= l["x"] < x + width and y <= l["y"] < y + height)]
                 answer += [dict(text=l["text"], x=x + l["x"] // 2, y=y + l["y"] // 2, r=x + l["r"] // 2,
                                 h=l["h"] // 2, radio=True) for l in near]
+        area = balance_area(answer, size) if isinstance(answer, list) else None
+        if area:
+            path, near = self._picture(area)
+            if near:
+                wipe_commas(path)
+                near = self._recognise(path)
+            if isinstance(near, list):
+                x, y, _, _ = area
+                answer += [dict(text=l["text"], x=x + l["x"], y=y + l["y"], r=x + l["r"], h=l["h"], balance=True) for l in near]
         if isinstance(answer, dict) and "error" in answer:
             self.error = answer["error"]
             return serial

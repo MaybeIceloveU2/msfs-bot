@@ -4,6 +4,7 @@ but the take-off and the landing, and begin again as soon as a Mission Step stay
 fly.py --career uses this. All of it works on what the game's window shows; prices are in the game's own credits.
 """
 import itertools
+import math
 import re
 import time
 
@@ -14,6 +15,9 @@ from steps import VK_RETURN, Steps, panel
 VK_ESCAPE, VK_SPACE, VK_PAGE_UP, VK_R, VK_MINUS = 0x1B, 0x20, 0x21, 0x52, 0x6D
 RUNWAY_OUT, RUNWAY_IN = 850.0, 1100.0   # m that a mission's airports must have for the Vision Jet, at sea level
 LIKE = {"I": "IL", "1": "IL", "0": "O", "5": "S", "8": "B", "Q": "QO"}
+VK_PLUS = 0x6B
+VIEW = 35.0             # km, the length of the map's scale: about 1000 km around the aircraft are in sight
+ZOOM = 1.2              # one step makes the scale longer or shorter by so much
 DEAR = 0.2              # of what a mission pays, for moving the aircraft to it
 RESTARTS = 3            # in one mission; more than that and something else is wrong
 
@@ -184,8 +188,8 @@ def _fill_up(page, needed, log):
         for _ in range(30):
             page.key(VK_PAGE_UP)
             page.look()
-            more = tank()
-            if more and more[0] >= want:
+            more = patiently()      # unread, it went on to a full tank: 650 kg too heavy
+            if not more or more[0] >= want:
                 break
         if page.press("refuel", 0.8) and not page.press("pay"):
             raise Trouble("the fuel could not be paid")
@@ -286,6 +290,12 @@ def credits(text):
     return int(re.sub(r"\D", "", found[1])) if found else None
 
 
+def balance(text):
+    """What we have, from the bar at the top. A number read without its commas has gaps, or not: "1 024806 cr."."""
+    found = re.search(r"(?<!\d)(\d{1,3}(?:[\s,.]*\d{3})*)\s*cr\b", re.sub(r"^.*#\s?\d+(\s|$)", "", text), re.I)
+    return int(re.sub(r"\D", "", found[1])) if found else None
+
+
 def failed(latest):
     """Why the mission has failed, if the game's page says so. latest: what the screen reader has read last."""
     lines = latest[1] if latest else []
@@ -315,8 +325,8 @@ def headquarters(page, log=print):
     for _ in range(40):
         if at_headquarters(page):
             for line in page.between(0.6, 1.0, 0.0, 0.06):
-                if credits(line["text"]):
-                    return credits(line["text"])
+                if balance(line["text"]):
+                    return balance(line["text"])
         elif not page.press("next|continue", 0.55, wait=4.0):
             page.sleep(3.0)
     raise Trouble("the game does not get back to the headquarters")
@@ -356,17 +366,52 @@ def why_not(page, airport, pay):
     return None
 
 
+def only_vip(page):
+    """The game's own filter, so that the list holds nothing but charter flights. Without it we go on: the titles tell too."""
+    if any(re.search(r"ilters\s*\(", l["text"], re.I) for l in page.between(0.0, 0.24, 0.24, 0.31)) or not page.press(".{0,2}[il]ters", 0.24):
+        return
+    page.sleep(3.0)
+    page.look()
+    if page.press("specializations", 0.3, wait=6.0):
+        kind = page.spot("charter service.{1,3}private", 0.3)
+        if kind:
+            page.click(435 * page.size[0] / 1920, kind[1])      # the box at the end of its line
+            page.sleep(3.0)
+            page.look()
+    for _ in range(3):              # left open, it covers the list, and there seemed to be no missions at all
+        if not page.spot("reset filters|specializations|payout|aircraft (model|gear)|departure", 0.3):
+            break
+        page.click(150 * page.size[0] / 1920, 300 * page.size[1] / 1080)
+        page.sleep(4.0)
+        page.look()
+
+
+def zooming(page):
+    """The keys that bring the map to VIEW. It keeps its last zoom, and with the whole globe in sight the list stays empty."""
+    now = next((float(m[1]) for l in page.between(0.9, 1.0, 0.93, 1.0) if (m := re.search(r"(\d+(?:\.\d+)?)\s*km", l["text"]))), None)
+    steps = round(math.log(VIEW / now) / math.log(ZOOM)) if now else 9
+    return [VK_MINUS if steps > 0 else VK_PLUS] * min(abs(steps), 25)
+
+
 def next_mission(page, airport, aircraft="vision jet", log=print):
     """From the headquarters to the page of an accepted mission with the VIP sign, with our aircraft on the spot."""
     if not page.press("missions", 0.5, wait=15.0):
         raise Trouble("the headquarters cannot be read")
-    refused = set()
+    refused, wide = set(), False
     for _ in range(12):
         w, h = page.size
         if not any(re.search(r"filters|\bcr\b", l["text"], re.I) for l in page.between(0.0, 0.24, 0.25, 0.93)):
             page.click(449 * w / 1920, 258 * h / 1080)          # opens the list
             page.sleep(4.0)
             page.look()
+        if not wide:                    # moving the aircraft costs little, and the next town may pay twice as much
+            only_vip(page)
+            for step in zooming(page):
+                page.key(step)
+                page.sleep(1.5)
+            page.sleep(5.0)
+            page.look()
+            wide = True
         best = next((o for o in offers(page) if o[1] not in refused), None)
         if not best:                    # a wider map shows more of them
             page.key(VK_MINUS)
@@ -422,6 +467,7 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
         page.key(VK_R)          # the map now shows the middle of that route: back to where we are
         page.sleep(5.0)
         page.look()
+        wide = False
     raise Trouble("no mission here that our aircraft can fly")
 
 

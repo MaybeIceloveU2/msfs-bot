@@ -63,6 +63,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | ZKSK - ZLIY | Career | -101 ft/min, 0.4 m off | PARTIAL | **Mission completed**, +111,714 Cr. Skipped while ATC was still talking, so one step stayed open; on the base leg the autopilot weaved 25 degrees to either side in the wind. Both changed since |
 | 12-31 | Vision Jet | ZFEC - RKNW | Career | -63 ft/min, 0.2 m off | PARTIAL | **Mission completed**, +132,752 Cr. Filled up too little and did not start until run again (fixed); could not read the screen for 90 s after the take-off, so the Mission Steps then were not answered by the bot |
 | 12-31 | Vision Jet | RKCH - RJOM | Career | -92 ft/min, 0.3 m off | PASS | **Mission completed**, +87,735 Cr. By itself from the headquarters to the pay |
+| 12-31 | Vision Jet | RKCH - RJOM | Career | -81 ft/min, 0.1 m off | PASS | **Mission completed**, about +71,000 Cr. after the fuel. Before it the bot waited twice in the hangar: a button in front of a bright window could not be read (fixed); from there to the pay by itself |
 
 ## 3. Career features
 

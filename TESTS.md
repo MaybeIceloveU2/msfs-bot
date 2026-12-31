@@ -11,7 +11,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls | 28 | PASS |
 | `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit, an engine that takes over when slow, an autopilot that weaves in the wind | 36 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
-| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing | 15 | PASS |
+| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, not braking for our own echo | 15 | PASS |
 | `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short | 10 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
@@ -65,6 +65,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | RKCH - RJOM | Career | -92 ft/min, 0.3 m off | PASS | **Mission completed**, +87,735 Cr. By itself from the headquarters to the pay |
 | 12-31 | Vision Jet | RKCH - RJOM | Career | -81 ft/min, 0.1 m off | PASS | **Mission completed**, about +71,000 Cr. after the fuel. Before it the bot waited twice in the hangar: a button in front of a bright window could not be read (fixed); from there to the pay by itself |
 | 12-31 | Vision Jet | RKTA - ZYTL | Career | -68 ft/min, 0.0 m off | PASS | **Mission completed**, about +70,000 Cr. after the move and the fuel. By itself from the headquarters to the pay; slow to leave the long runway (8 kt over about 2 km) |
+| 12-31 | Vision Jet | RKTP - RKNN | Career | -88 ft/min, 0.5 m off | PASS | **Mission completed**, about +95,000 Cr. after the move and the fuel. By itself from the headquarters to the pay |
 
 ## 3. Career features
 

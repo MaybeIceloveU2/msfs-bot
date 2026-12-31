@@ -195,6 +195,12 @@ for phase, landed, where in (("Taxi", True, "shutdown"), ("Taxi", False, "takeof
     read(s, ["Stop at parking stand", "Hold ALT"], 3, phase=phase)                      # white on blue: the rest was not read
     assert s.skip == where, (phase, landed, s.skip)
 
+s = Steps(lambda: True, quiet)                                                           # ATC is still to answer: no skip yet
+read(s, ["Press to request taxi clearance via radio", "Hold skip to takeoff"], 3, phase="Taxi")
+assert s.half_said(10.0) and not s.half_said(60.0)
+read(s, ["Press to acknowledge taxi clearance via radio", "Hold skip to takeoff"], 3, 20.0, phase="Taxi")
+assert s.half_said(24.0) and not s.half_said(30.0)
+
 # Skip in the air: only once the climb is over, well above the ground and at speed; and then the game moves us.
 state = lambda **k: types.SimpleNamespace(**{**dict(t=500.0, lat=19.0, lon=105.6, agl=20000.0, ias=160.0, bank=0.0, on_ground=False), **k})
 pilot = lambda phase="CIRCUIT": types.SimpleNamespace(phase=phase, ac=types.SimpleNamespace(approach=80.0))

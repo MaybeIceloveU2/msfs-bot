@@ -239,7 +239,7 @@ def to_the_runway(sim, reader, click, key, skip, log=print, patience=300.0):
             phase, began, plain = found[0], now, 0
         if steps.skip in ("taxi", "takeoff"):
             plain = 0
-            if (not steps.waiting(now) or now - began > 90.0) and skip():
+            if (not steps.waiting(now) or now - began > 90.0) and not steps.half_said(now) and skip():
                 acted = now + 4.0
                 log(f"  bot: holding ALT+N to skip to the {steps.skip}")
         elif not re.search("flight", phase, re.I):
@@ -296,6 +296,18 @@ def failed(latest):
 def at_headquarters(page):
     page.look()
     return bool(page.spot("missions", 0.5) and page.spot("certification", 0.5))
+
+
+def back_to_headquarters(page):
+    """ESC, from the map or the pages of a mission not begun yet. False if that does not lead there."""
+    for _ in range(6):
+        if at_headquarters(page):
+            return True
+        if page.spot(".*main menu", 0.9) or page.spot("resume"):
+            return False
+        page.key(VK_ESCAPE)
+        page.sleep(6.0)
+    return at_headquarters(page)
 
 
 def headquarters(page, log=print):
@@ -382,8 +394,13 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
                 page.sleep(3.0)
                 page.look()
             if moving:
-                ours = [l for l in page.between(0.0, 0.37, 0.5, 0.85) if re.search(aircraft, l["text"], re.I)]
-                price = next((l for l in page.between(0.1, 0.37, 0.7, 0.85) if credits(l["text"])), None)
+                for _ in range(6):      # it slides in: read too early, the lines are not yet in their places
+                    ours = [l for l in page.between(0.0, 0.37, 0.4, 0.85) if re.search(aircraft, l["text"], re.I)]
+                    price = next((l for l in page.between(0.1, 0.37, 0.7, 0.85) if credits(l["text"])), None)
+                    if ours and price:
+                        break
+                    page.sleep(2.0)
+                    page.look()
                 if not ours or not price or credits(price["text"]) > pay * DEAR:
                     raise Trouble("the game offers to move another aircraft, or at another price")
                 log(f"moving the aircraft there for {credits(price['text']):,} credits")

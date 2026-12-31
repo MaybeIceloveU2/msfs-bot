@@ -733,8 +733,14 @@ def go_on(until, only_there=False):
         print(f"credits: {have:,} of {until:,}")
         if have >= until:
             return 0
-        career.next_mission(page, sim.airport)
-        return AGAIN
+        for left in (2, 1, 0):
+            try:
+                career.next_mission(page, sim.airport)
+                return AGAIN
+            except career.Trouble as e:
+                if not left or not career.back_to_headquarters(page):
+                    raise
+                print(f"trying again: {e}")
     except career.Trouble as e:
         print("no next mission:", e)
         return 1

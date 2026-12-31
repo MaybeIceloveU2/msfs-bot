@@ -119,6 +119,13 @@ class Steps:
         return any(self._seen.get(key, 0) > 1 and tries >= self.TRIES and self.AGAIN < now - when < self.LATER and now - self._when.get(key, -99.0) < 6.0
                    for key, (tries, when) in self._asked.items())
 
+    def half_said(self, now, patience=45.0):
+        """We asked ATC for the way to the runway and have not yet read back the answer. Skipped at that point at Haikou, the
+        radio stayed with the ground, and nobody ever cleared us for take-off."""
+        asked = [when for (_, words), (_, when) in self._asked.items() if "request" in words and "taxi" in words]
+        answered = [when for (_, words), (_, when) in self._asked.items() if "acknowledge" in words]
+        return bool(asked) and (now - max(asked) < patience and max(answered, default=-1.0) < max(asked) or now - self.pressed < 6.0)
+
     def step(self, lines, now):
         """Call with every new reading of the screen."""
         found = panel(lines)

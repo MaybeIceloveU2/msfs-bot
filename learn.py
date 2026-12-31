@@ -163,6 +163,8 @@ class Learner:
     What it learnt is kept in `folder`, one file per aircraft type, and is where the next flight starts."""
     EVERY, PIECES = 6, 30           # train again after so many new pieces (of 4 s), on at most so many
     USUAL = 1.6                     # answers up to so many times stronger or weaker need no other hand
+    STIFF = 0.2                     # an aircraft that does not turn back into the wind by itself is none: in smooth air a model
+                                    # without it foretells the flight as well, but the bot then pulled only a third as hard
     LEAST = 0.4                     # skill on pieces it was not trained on, below which nothing is changed
 
     def __init__(self, title, pilot, folder="learned", log=print, background=True):
@@ -206,11 +208,12 @@ class Learner:
         rest = [p for i, p in enumerate(pieces) if i % 4 != 2]
         for name, part in (("pitch", PITCH), ("roll", ROLL)):
             old = self.known.get(name)
+            old = old if old and old[1] > self.STIFF else None
             w, _ = train(pieces=lively(rest, self.PIECES), known=old, rounds=12, **part)
             good = skill(part, w, test)
             if old and good < skill(part, old, test):       # the old numbers still do better
                 continue
-            if good > self.LEAST:
+            if good > self.LEAST and w[1] > self.STIFF:
                 self.known[name], self.known[name + "_skill"] = w, round(good, 3)
         self._use(0.5)
         self._save()            # a flight that is broken off has taught something too
@@ -219,7 +222,7 @@ class Learner:
         """(degrees of pitch per full elevator, degrees/s of roll per full aileron) at circuit speed, None if not known."""
         v = self.pilot.ac.usual / SPEED
         pitch, roll = self.known.get("pitch"), self.known.get("roll")
-        pitch = pitch[0] / pitch[1] if pitch and pitch[0] > 0 and pitch[1] > 0.02 * pitch[0] else None
+        pitch = pitch[0] / pitch[1] if pitch and pitch[0] > 0 and pitch[1] > self.STIFF and pitch[1] > 0.02 * pitch[0] else None
         roll = v * roll[0] / roll[1] if roll and roll[0] > 0 and roll[1] > 0.2 else None
         return pitch, roll
 

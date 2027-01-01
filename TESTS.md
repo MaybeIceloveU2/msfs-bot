@@ -80,6 +80,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | RJSC - RJAF | Career | -89 ft/min, 0.1 m off | PASS | **Mission completed**. ATC answered again, without any change on our side. Before it the tank was empty and the bot did not find "Manage Fuel", whose first letter was not read: fixed. Down between mountains to 2,160 ft, slowly: 28 minutes from the skip to the stop |
 | 01-01 | Vision Jet | RJNF - RJBK | Career | -186 ft/min, 0.6 m off | PASS | **Mission completed**. Started far too high on the final, on the glide path at 2,300 ft; firmer than usual. ATC complained once that we were 500 ft low, when we were already on the final |
 | 01-01 | Vision Jet | RJOI - RKRN | Career | -95 ft/min, 0.1 m off | PASS | **Mission completed**. "Fly to RKRN" stayed open to the end, which did not matter |
+| 01-01 | Vision Jet | RKTA - ZYTL | Career | -78 ft/min, 0.0 m off | PASS | **Mission completed**. "Press to cancel IFR" never ticked, however often Enter was pressed; the mission ended well all the same. The mission that did not show our aircraft twice before (#TAH8310) did this time |
 
 ## 3. Career features
 

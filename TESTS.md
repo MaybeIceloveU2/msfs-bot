@@ -70,6 +70,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 12-31 | Vision Jet | RKTN - RJOM | Career | -94 ft/min, 0.0 m off | PASS | **Mission completed**, about +155,000 Cr. after the move. Stopped behind the hold line by itself. Too slow: a hill far from the field made the circuit higher and longer, up to the next hills, and it went round again and again, 40 minutes lost (fixed since) |
 | 01-01 | Vision Jet | RJOM - RKCH | Career | -88 ft/min, 0.4 m off | PARTIAL | **Mission completed**, about +95,000 Cr. after the fuel. One circuit only, 22 minutes from the skip to the touchdown. The only exit was behind us and the stands right behind its hold line: the bot stayed on the runway (fixed); started again, it turned round and drove to the stand |
 | 01-01 | Vision Jet | RJNK - RJSN | Career | -77 ft/min, 0.1 m off | PASS | **Mission completed**, +104,030 Cr. before the move and the fuel. 18 minutes from the skip to the touchdown, one circuit, down by ATC's altitudes. The game itself crashed after the shutdown; opened again, it still paid |
+| 01-01 | Vision Jet | RJSD - RJBT | Career | -99 ft/min, 0.5 m off | PARTIAL | **Mission completed**, about +182,000 Cr. after the move and the fuel. The bot stopped before the take-off: runway 28 of Sado had to be taken from its far end, and is only 25 m wide (fixed; it turned round there and was off the ground after 447 m). First approach too fast, without flaps: went around by itself (fixed since), landed on the second |
 
 ## 3. Career features
 

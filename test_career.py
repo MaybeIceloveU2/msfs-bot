@@ -35,6 +35,7 @@ class Game:
 
     bright = False      # a button in front of a bright window cannot be read
     blind = False       # the figures cannot be read while filling up for the first time
+    orders = True       # the check-up can be ordered
     clipped = False     # the first letter of "Manage Fuel" is not read
     massless = False    # nor the whole weight once the fuel is paid
 
@@ -45,10 +46,10 @@ class Game:
         if self.page == "mission":
             return [line("Cirrus", 1572, 236), line("anage Aircraft", 1588, 341), line("hange Aircraft", 1585, 373), line("511 km", 1573, 875),
                     line(f"{self.needed} kg", 1743, 875), line("Fly", 1573, 1025)]
-        if self.page in ("care", "care pay"):
+        if self.page in ("care", "care pay", "care check"):
             rows = [line("Maintenance", 90, 187), line("Fuel and Payload", 402, 187), line("Condition", 1341, 365), line("Update check up", 96, 550),
                     line("Delegated maintenance", 383, 550), line(self.check, 301, 647), line("Engine", 694, 660), line(self.engine, 1356, 659)]
-            return rows + [line("• Good", 1341, 418 + 35 * n) for n in range(7)] + ([line("Pay", 650, 608)] if "pay" in self.page else [])
+            return rows + [line("• Good", 1341, 418 + 35 * n) for n in range(7)] + ([line("Pay", 650, 608)] if "pay" in self.page else [line("Update check up?", 635, 391), line("Check up", 647, 608)] if "check" in self.page else [])
         if self.page in ("fuel", "filling", "fuel pay"):
             shown = self.have if self.page == "fuel" else self.wish
             return [line("uel and Payload", 412, 187), line("" if self.red and not self.paid and self.page == "fuel" or self.blind and self.page == "filling" and self.wish != self.have and not self.paid else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line("" if self.massless and (self.paid or self.massless == "always") else f"2,{shown - 344:03d} kg", 1289, 638),
@@ -75,15 +76,17 @@ class Game:
 
     def click(self, x, y):
         hit = next((l["text"] for l in self.lines() if l["x"] <= x <= l["r"] and l["y"] <= y <= l["y"] + l["h"]), None)
-        after = {("mission", "anage Aircraft"): "care", ("mission", "Fly"): "Preflight", ("care", "Fuel and Payload"): "fuel", ("care", "Update check up"): "care pay",
+        after = {("mission", "anage Aircraft"): "care", ("mission", "Fly"): "Preflight", ("care", "Fuel and Payload"): "fuel", ("care", "Update check up"): "care check",
                  ("care", "Delegated maintenance"): "care pay", ("fuel", "Manage Fuel"): "filling", ("fuel", "anage Fuel"): "filling", ("filling", "Refuel"): "fuel pay", ("ready", "Ready to fly"): "Preflight",
                  ("menu", "Restart"): "sure", ("sure", "Yes"): "loading"}.get((self.page, hit))
         if hit == "Pay" and self.page == "fuel pay":
             self.paid.append("fuel")
             self.have, after = self.wish, "fuel"
-        elif hit == "Pay":
+        elif hit == "Pay" or hit == "Check up" and self.orders:
             self.paid.append("care")
             self.engine, self.check, after = "Good" if self.repairs else self.engine, "in 25 hr", "care"
+        elif hit == "Check up":
+            after = "care"
         assert after, f"clicked {hit!r} on {self.page}"
         self.go(after)
         return True
@@ -155,8 +158,13 @@ g.bright = True
 assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"], (g.page, g.paid)
 g, page = game(engine="Worn", have=560)
 assert career.look_after(page, quiet) and g.paid == ["care"]
+g, page = game(engine="New", have=560)
+assert career.look_after(page, quiet) and not g.paid
 g, page = game(check="in 50 min", have=560)
 assert career.look_after(page, quiet) and g.paid == ["care"]
+g, page = game(check="in 02 hr", have=560)
+g.orders = False
+assert "check-up" in refuses(career.look_after, page, quiet) and not g.paid
 assert "worn" in refuses(career.look_after, game(engine="Worn", repairs=False)[1], quiet)
 g, page = game(page="Taxi")
 assert not career.look_after(page, quiet) and not g.keys                                # already under way

@@ -177,7 +177,7 @@ def _condition(page):
     words = [re.sub(r"[^a-z ]", "", l["text"].lower()).strip() for l in page.between(0.68, 0.8, (head[1] + 20) / page.size[1])]
     left = next((re.search(r"\bin (\d+) ?(\w+)", l["text"], re.I) for l in page.lines if re.search(r"\bin \d+ ?\w+", l["text"], re.I)), None)
     due = bool(left) and (left[2].lower().startswith("m") or left[2].lower().startswith("h") and int(left[1]) < 3)
-    return [w for w in words if w and w != "good"], due, len(words)
+    return [w for w in words if w and w not in ("good", "new")], due, len(words)
 
 
 def _maintain(page, log):
@@ -187,12 +187,14 @@ def _maintain(page, log):
     if bad or due:
         log("maintenance: " + (", ".join(bad) or "the check-up is due"))
         page.press("delegated maintenance" if bad else "update check ?up")
-        page.press("pay")
+        page.press("pay|check ?up|m?aintain")       # the buttons are called "Check up" and "Maintain"
         page.sleep(3.0)
         page.look()
         bad, due, _ = _condition(page)
         if bad:
             raise Trouble("the aircraft needs maintenance that the bot could not order: " + ", ".join(bad))
+        if due:
+            raise Trouble("the check-up is due, and the bot could not order it")
     log("maintenance: every part is good")
 
 

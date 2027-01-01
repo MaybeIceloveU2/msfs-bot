@@ -388,7 +388,7 @@ assert career.balance("SomePilot#3856 cr.") is None
 assert SkipKey.HOLD > 3
 page = [line("Mission Failed", 120, 120), line("You crashed your aircraft.", 120, 295), line("Next", 132, 665)]
 assert career.failed((1, page, (1920, 1080))) == "You crashed your aircraft." and not career.failed(None) and not career.failed((1, page[1:], (1920, 1080)))
-for text, codes in (("RJSC o", ["RJSC"]), ("o RJAF", ["RJAF"]), ("RJSC o o RJAF", ["RJSC", "RJAF"]), ("Z NAA o", ["ZNAA"]), ("o Z YUH", ["ZYUH"]), ("Z NAA O", ["ZNAA"]),
+for text, codes in (("RJSC o", ["RJSC"]), ("o RJAF", ["RJAF"]), ("RJSC o o RJAF", ["RJSC", "RJAF"]), ("Z NAA o", ["ZNAA"]), ("o Z YUH", ["ZYUH"]), ("Z NAA O", ["ZNAA"]), ("zswz", ["ZSWZ"]), ("o zSWZ", ["ZSWZ"]), ("RCYU o", ["RCYU"]), ("O", []), ("Runway03 @", []), ("Departure", []),
                     ("Mission Schedule", []), ("Runway 21 @", []), ("4 Runway 03R Z", []), ("Runway 03R 4", []), ("Runway 03R", []), ("KX2 o", []), ("", [])):
     assert career.airports(text) == codes, (text, career.airports(text))
 

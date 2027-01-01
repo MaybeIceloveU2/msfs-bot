@@ -433,6 +433,9 @@ def moving_cost(page):
 
 def airports(text):
     """The codes in a line of the schedule. ZNAA is read as "Z NAA o": torn apart, and with the round button next to it."""
+    alone = re.fullmatch(r"\W*(?:[oO0] )?([A-Za-z][A-Za-z0-9]{3})(?: [oO0])?\W*", text)
+    if alone:       # ZSWZ was read as "zswz"
+        return [alone[1].upper()]
     words = [re.sub(r"[^A-Z0-9]", "", w) for w in text.split()]
     whole = [w for w in words if re.fullmatch(r"[A-Z][A-Z0-9]{3}", w)]
     if whole or re.search("[a-z]{2}", text):         # "Runway 03R" is none

@@ -443,7 +443,8 @@ def why_not(page, airport, pay):
     """The page of a mission: why our aircraft should not take it, or None. airport: SimConnect.airport."""
     codes = [c for l in sorted(page.between(0.0, 0.3, 0.6, 0.67), key=lambda l: l["x"]) for c in airports(l["text"])]
     if len(codes) != 2:
-        return f"its airports cannot be read {codes}"
+        seen = [l["text"] for l in page.between(0.0, 0.3, 0.6, 0.67)]
+        return f"its airports cannot be read {codes} in {seen}"
     for code, enough in zip(codes, (RUNWAY_OUT, RUNWAY_IN)):
         # the screen reader takes one letter for another: ZLUU was read as ZIUU
         spelt = ["".join(c) for c in itertools.product(*(LIKE.get(c, c) for c in code))][:12]

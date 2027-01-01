@@ -88,6 +88,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | ZHEE - ZSYN | Career | -97 ft/min, 0.0 m off | PASS | **Mission completed**. 18 minutes from the choice to the pay |
 | 01-01 | Vision Jet | ZWAI - RCSS | Career | -154 ft/min, 0.2 m off | PASS | **Mission completed**. First mission found by reading the airports enlarged, and the first flown in at 150 kt while the last turn was far away |
 | 01-01 | Vision Jet | ZSUU - VVVH | Career | -95 ft/min, 0.1 m off | PASS | **Mission completed**, flown all the way in 2 h 6 min: at 26,500 ft ATC saw us at FL250, the climb step stayed open and no skip was offered. It paid more than a skipped flight. Now the bot climbs on while that step is open |
+| 01-01 | Vision Jet | ZGBH - ZGGG | Career | -111 ft/min, 0.1 m off | PASS | **Mission completed**. The step "cancel IFR" was never ticked after the landing; the skip to the shutdown led past it |
 
 ## 3. Career features
 

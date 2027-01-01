@@ -135,10 +135,15 @@ def _below_the_name(page):
     return name and (name["x"] + 80 * page.size[0] / 1920, name["y"] + 109 * page.size[1] / 1080)
 
 
+_taken = -999.0         # when a mission was accepted: its page may take a minute to come, and without it we would leave without fuel
+
+
 def look_after(page, log=print):
     """On the page of a mission we have accepted: maintenance, fuel, and then "Fly". False if that page is not shown."""
     page.weighed = None
-    for n in range(6):
+    for n in itertools.count():
+        if n >= 6 and time.monotonic() > _taken + 120.0:
+            return False
         page.look()
         manage = page.spot("m?anage aircraft") or (n > 1 and _below_the_name(page))
         if page.spot("fly", 0.8) and manage:
@@ -146,8 +151,6 @@ def look_after(page, log=print):
         if panel(page.lines):
             return False        # we are in the mission already
         page.sleep(1.5)
-    else:
-        return False
     needed = 0
     for _ in range(4):          # once read as 0, and then nothing would have been filled up
         needed = (kilos(page.between(0.8, 1.0, 0.7)) or [0])[0]
@@ -496,6 +499,7 @@ def zooming(page):
 
 def next_mission(page, airport, aircraft="vision jet", log=print):
     """From the headquarters to the page of an accepted mission with the VIP sign, with our aircraft on the spot."""
+    global _taken
     if not page.press("missions", 0.5, wait=15.0):
         raise Trouble("the headquarters cannot be read")
     refused, wide, left = set(), False, {}      # left: what is left of an offer after the move, once its page was seen
@@ -551,6 +555,7 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
         if not why:
             log(f"next mission: {title}, {pay:,} credits")
             page.press("accept mission", 0.9, wait=12.0)
+            _taken = time.monotonic()
             for _ in range(8):      # the next page may take a while
                 moving = page.spot(".{0,3}transfer closest aircraft.{0,3}")
                 if moving or page.spot("fly", 0.8):
@@ -569,6 +574,7 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
                     raise Trouble("the game offers to move another aircraft, or at another price")
                 log(f"moving the aircraft there for {credits(price['text']):,} credits")
                 page.click((price["x"] + price["r"]) / 2, price["y"] + price["h"] / 2)
+                _taken = time.monotonic()
                 page.sleep(10.0)
                 page.look()
                 for _ in range(8):

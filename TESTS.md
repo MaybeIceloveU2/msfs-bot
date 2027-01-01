@@ -76,6 +76,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | RJSC - RJTA | Career | -63 ft/min, 0.0 m off | PASS | **Mission completed** without a stop, about +68,000 Cr. after the moves and the fuel |
 | 01-01 | Vision Jet | RJSN - RJCY | Career | -79 ft/min, 0.1 m off | PASS | **Mission completed** without a stop, about +98,000 Cr. after the move and the fuel |
 | 01-01 | Vision Jet | RJCO - RJSA | Career | did not take off | FAIL | The ground controller did not answer, the bot skipped to the runway, and the request for the take-off never went through. Restart as it should, but the game then loaded for more than 5 minutes: closed and opened again, the mission was gone. It waits longer for the answer now |
+| 01-01 | Vision Jet | RJSF - RJAF | Career | did not take off | FAIL | First 36 kt of wind, straight from ahead, which the bot refused (it judges the wind by the runway now). Then the same as at Okadama: our call to the ground stayed at "Queued for sending", so no clearance; the Restart loaded for more than 5 minutes. The game's ATC, not the bot, as far as we can tell |
 
 ## 3. Career features
 

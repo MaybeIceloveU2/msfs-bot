@@ -822,7 +822,7 @@ def one_flight(args, career_round):
               f"circuit {aircraft.pattern:.0f}, approach {aircraft.approach:.0f} kt")
         hard, soft = objections(info, args)
         if not hard:
-            soft += preflight.look_over(sim)
+            soft += preflight.look_over(sim, course=runway_course(sim, info) if small and info["on_ground"] else None)
         for text in hard + soft:
             print("cannot fly:" if text in hard or not args.force else "warning:", text)
         if hard or (soft and not args.force):
@@ -1000,6 +1000,16 @@ def can_come_back(pilot):
         why = pilot.why_not(pilot.m.runway)
         if why:
             raise Handover(f"not taking off: {why}. --force flies anyway")
+
+
+def runway_course(sim, info):
+    """Of the runway that the game has us take off from, degrees true. None if that is not known."""
+    try:
+        code, airport, ground, _ = map_here(sim, info["lat"], info["lon"])
+        name = taxi.planned_runway(sim.saved_state(), code)
+        return name and taxi.take_off_end(airport, ground, name)[1][2]
+    except (taxi.NoWay, AttributeError, TypeError):
+        return None
 
 
 def wait_for_clearance(sim, radio, pilot, lock, career_round=None):

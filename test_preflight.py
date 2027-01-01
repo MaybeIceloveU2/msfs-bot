@@ -74,10 +74,10 @@ def test_deaf_game():
     assert not get_in(g) and g.presses <= 3 and g.steps <= 2 and g.closed
 
 
-def look(**values):
+def look(course=None, **values):
     g = Game(**values)
     preflight.time = types.SimpleNamespace(monotonic=lambda: g.clock, sleep=g.sleep)
-    return preflight.look_over(g, log=lambda t: None)
+    return preflight.look_over(g, log=lambda t: None, course=course)
 
 
 def test_look_over():
@@ -85,6 +85,8 @@ def test_look_over():
     for word, values in {"fuel": dict(fuel=100), "heavy": dict(weight=90000, fuel=9000), "gear": dict(gear=0), "door": dict(door=1), "wind": dict(wind=40)}.items():
         found = look(**values)
         assert len(found) == 1 and word in found[0], (word, found)
+    for off, wind, fine in ((0, 36, True), (30, 40, True), (0, 50, False), (90, 25, True), (90, 35, False), (180, 15, True), (180, 22, False), (-90, 35, False)):
+        assert (look(course=2.0, wind=wind, **{"from": (2.0 + off) % 360}) == []) == fine, (off, wind)
 
 
 class Engines:

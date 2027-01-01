@@ -1,4 +1,5 @@
 """Before the flight: press the game's "Ready to fly", get into the cockpit, and look the aircraft over."""
+import math
 import re
 import time
 
@@ -71,8 +72,8 @@ def get_in(sim, new_reader, click, in_or_out, log=print, patience=90.0):
     return False
 
 
-def look_over(sim, log=print):
-    """Says how the aircraft is, and returns what speaks against flying it."""
+def look_over(sim, log=print, course=None):
+    """Says how the aircraft is, and returns what speaks against flying it. course: of the runway we take off from, degrees true."""
     v = one_look(sim, CHECKS)
     if not v:
         return ["the simulator does not say how the aircraft is"]
@@ -87,6 +88,11 @@ def look_over(sim, log=print):
         bad.append("the gear lever is up")
     if v["on_ground"] and v["door"] > 0.05:
         bad.append("the door is open")
-    if v["on_ground"] and v["wind"] > 30:
+    if v["on_ground"] and course is None and v["wind"] > 30:
         bad.append(f"{v['wind']:.0f} kt of wind")
+    elif v["on_ground"] and course is not None:         # 36 kt straight from ahead at Fukushima do no harm
+        off = math.radians(v["from"] - course)
+        side, behind = v["wind"] * abs(math.sin(off)), -v["wind"] * math.cos(off)
+        if v["wind"] > 45 or side > 30 or behind > 18:
+            bad.append(f"{v['wind']:.0f} kt of wind, {side:.0f} of it from the side" + (f" and {behind:.0f} from behind" if behind > 1 else ""))
     return bad

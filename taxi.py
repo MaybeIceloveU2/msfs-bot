@@ -291,6 +291,12 @@ def take_off_end(airport, ground, name=None, wind=(0.0, 0.0)):
 
 
 
+def turning_width(half):
+    """How wide a runway must be to turn round on it. The Vision Jet and the Cessna 172 turn in a circle of 5 m radius
+    (measured: 12 degrees per metre at full rudder), a Caravan needs 11 m."""
+    return 24.0 if half < 6.5 else 28.0
+
+
 def along(p, runway):
     """(metres from the start of the runway, metres right of its centreline)"""
     x, y, heading, length, _ = runway
@@ -337,7 +343,7 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
         start, right = along(p, runway)
         if n in ways and abs(right) < 5.0 and -30.0 < start <= runway[3] - ground.enough:
             goals[n] = max(0.0, start)
-    back = not goals and not is_big(half) and runway[4] >= 28.0 and runway[3] - 85.0 >= ground.enough
+    back = not goals and not is_big(half) and runway[4] >= turning_width(half) and runway[3] - 85.0 >= ground.enough
     if back:
         for n, p in enumerate(ground.nodes):
             start, right = along(p, runway)

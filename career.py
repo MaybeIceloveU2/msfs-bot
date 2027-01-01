@@ -48,6 +48,8 @@ class Round:
         self.quiet = None       # since when the skip is offered and nobody wants an answer
         self.last = None
         self.climb = 0.0        # ft, the last step "Climb to" that we followed
+        self.level = None       # since when we fly level with that step still open
+        self.higher = 0         # times we went higher for it
 
     def watch(self, state, pilot, steps, skip, now, log=print):
         """Call in the air with every state. Presses Skip once the climb is done; raises Again when the game has moved us."""
@@ -60,6 +62,17 @@ class Round:
             # The game's plan said 14,000 ft, ATC and the Mission Step 15,000: the skip is not offered before that step is ticked.
             self.climb = high
             pilot.assign_altitude(math.ceil((high + 50.0) / 500.0) * 500.0)
+        # The game counts flight levels, by air pressure. On a warm day we were at 26,500 ft and "at FL250" for ATC: the step
+        # stayed open, no skip was offered, and the flight to Vinh took two hours.
+        if not (high and high == self.climb and not self.skipped and self.higher < 5
+                and pilot.phase in ("CLIMB", "CIRCUIT") and abs(state.alt - pilot.pattern_alt) < 150.0):
+            self.level = None
+        else:
+            self.level = now if self.level is None else self.level
+            if now - self.level > 45.0:
+                self.level, self.higher = None, self.higher + 1
+                log("  the step to climb stays open: 500 ft higher")
+                pilot.assign_altitude(pilot.pattern_alt + 500.0)
         if steps.skip != "descent" or steps.waiting(now):
             self.quiet = None
             return

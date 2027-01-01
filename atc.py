@@ -153,9 +153,9 @@ def interpret(text):
     m = re.search(r"\b(?:climb|descend|descent|maintain)\b[a-z ]*?\b(\d{1,2} \d{3}|\d \d{4}|\d{3,5})\b(?! *(?:knots|kts))", said)
     if m:
         wants["altitude"] = float(m[1].replace(" ", ""))        # "1 5,000 ft" was no order, and we stayed at 14,000
-    m = re.search(r"\bheading\b(?: to| of)? *(\d{1,3})\b", said)
-    if m and 0 < int(m[1]) <= 360:
-        wants["heading"] = float(m[1])
+    m = re.search(r"\bheading\b(?: to| of)? *([0-3] ?\d ?\d|\d{1,3})\b", said)
+    if m and 0 < int(m[1].replace(" ", "")) <= 360:
+        wants["heading"] = float(m[1].replace(" ", ""))         # "1 05" took us north instead of south-east
     if re.search(r"\bcleared\b.*\bapproach\b|\bresume own navigation\b|\bproceed direct\b|\bcontinue to\b", said):
         wants.pop("heading", None)
         wants["own_way"] = True

@@ -233,7 +233,7 @@ read(s, ["Press to acknowledge taxi clearance via radio", "Hold skip to takeoff"
 assert s.half_said(24.0) and not s.half_said(30.0)
 
 # Skip in the air: only once the climb is over, well above the ground and at speed; and then the game moves us.
-state = lambda **k: types.SimpleNamespace(**{**dict(t=500.0, lat=19.0, lon=105.6, agl=20000.0, ias=160.0, bank=0.0, on_ground=False), **k})
+state = lambda **k: types.SimpleNamespace(**{**dict(t=500.0, lat=19.0, lon=105.6, alt=20000.0, agl=20000.0, ias=160.0, bank=0.0, on_ground=False), **k})
 pilot = lambda phase="CIRCUIT": types.SimpleNamespace(phase=phase, ac=types.SimpleNamespace(approach=80.0))
 offered = types.SimpleNamespace(skip="descent", waiting=lambda now: False)
 def tries(steps=offered, phase="CIRCUIT", **k):
@@ -272,6 +272,20 @@ climber.pattern_alt, climber.assign_altitude = 14000.0, orders.append
 for n in range(3):
     r.watch(state(), climber, steps, lambda: 1 / 0, n, quiet)
 assert orders == [15000.0] and round(steps.climb) == 14928, (orders, steps.climb)
+# Level, and the step is still open: higher, but not without end, and not while we are still climbing.
+climber.pattern_alt = 15000.0
+for n in range(30, 80):
+    r.watch(state(alt=12000.0), climber, steps, lambda: 1 / 0, n, quiet)
+assert orders == [15000.0]
+def higher(alt):
+    orders.append(alt)
+    climber.pattern_alt = alt
+climber.assign_altitude = higher
+for n in range(100, 900):
+    r.watch(state(alt=climber.pattern_alt), climber, steps, lambda: 1 / 0, n, quiet)
+assert orders == [15000.0 + 500.0 * k for k in range(6)], orders
+climber.assign_altitude = orders.append
+orders[1:] = []
 climber.pattern_alt, r = 16000.0, Round()
 r.watch(state(), climber, steps, lambda: 1 / 0, 9.0, quiet)
 assert orders == [15000.0]

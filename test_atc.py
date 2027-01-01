@@ -7,6 +7,8 @@ assert interpret("IRW, please expedite your climb 1 5,000 ft.") == {"altitude": 
 assert interpret("ASXGS, climb and maintain 3,500") == {"altitude": 3500}
 assert interpret("descend and maintain 2,O00 feet") == {"altitude": 2000}
 assert interpret("turn left heading 270, maintain 2500") == {"heading": 270, "altitude": 2500}
+assert interpret("QNH 1022 Turn left heading 1 05, proceed on course")["heading"] == 105
+assert interpret("turn right heading 70 5 miles from VIN")["heading"] != 705
 assert lets_land("Cessna 115, cleared to land runway 27") and lets_land("cleared visual approach runway 27")
 assert not lets_land("Cessna JA7115, is cleared to Hamamatsu airport as filed. Squawk 0102.") and not lets_land("Maintain present altitude.")
 assert not lets_down("Cessna 115, you can cancel IFR. Continue VFR to your destination.")

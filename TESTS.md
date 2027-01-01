@@ -87,6 +87,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | ZSWH - ZBTJ | Career | -79 ft/min, 0.0 m off | PASS | **Mission completed**. The game had crashed while the aircraft was being moved there. The bot orders the check-up itself since this flight: it found 21 worn parts, which were maintained before take-off. 9 minutes on final at 95 kt |
 | 01-01 | Vision Jet | ZHEE - ZSYN | Career | -97 ft/min, 0.0 m off | PASS | **Mission completed**. 18 minutes from the choice to the pay |
 | 01-01 | Vision Jet | ZWAI - RCSS | Career | -154 ft/min, 0.2 m off | PASS | **Mission completed**. First mission found by reading the airports enlarged, and the first flown in at 150 kt while the last turn was far away |
+| 01-01 | Vision Jet | ZSUU - VVVH | Career | -95 ft/min, 0.1 m off | PASS | **Mission completed**, flown all the way in 2 h 6 min: at 26,500 ft ATC saw us at FL250, the climb step stayed open and no skip was offered. It paid more than a skipped flight. Now the bot climbs on while that step is open |
 
 ## 3. Career features
 

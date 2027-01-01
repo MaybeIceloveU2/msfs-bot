@@ -182,6 +182,8 @@ def look_after(page, log=print):
     page.key(VK_ESCAPE)
     page.sleep(3.0)
     page.look()
+    if not page.spot("fly", 0.8):       # the page of an employer's aircraft takes no notice of ESC
+        page.press(r"(?:esc\W*)?back", 0.9)
     if not page.press("fly", 0.8, wait=10.0):
         raise Trouble('the button "Fly" is not there any more')
     log('pressed "Fly"')
@@ -285,7 +287,7 @@ def _fill(page, needed, log):
             more = patiently()      # unread, it went on to a full tank: 650 kg too heavy
             if not more or more[0] >= want:
                 break
-        if page.press("refuel", 0.8) and not page.press("pay"):
+        if page.press("refuel", 0.8) and not page.press("pay") and not page.spot(MANAGE_FUEL):   # an employer pays by itself
             raise Trouble("the fuel could not be paid")
         for _ in range(5):          # until the page shows it
             now = tank() or now

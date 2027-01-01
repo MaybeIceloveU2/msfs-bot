@@ -216,7 +216,7 @@ for phase, landed, where in (("Taxi", True, "shutdown"), ("Taxi", False, "takeof
 
 s = Steps(lambda: True, quiet)                                                           # ATC is still to answer: no skip yet
 read(s, ["Press to request taxi clearance via radio", "Hold skip to takeoff"], 3, phase="Taxi")
-assert s.half_said(10.0) and not s.half_said(60.0)
+assert s.half_said(10.0) and s.half_said(120.0) and not s.half_said(160.0)
 read(s, ["Press to acknowledge taxi clearance via radio", "Hold skip to takeoff"], 3, 20.0, phase="Taxi")
 assert s.half_said(24.0) and not s.half_said(30.0)
 

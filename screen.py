@@ -145,6 +145,14 @@ def radio_area(lines, size):
     return x, y, min(int(510 * k), size[0] - x), min(int(610 * k), size[1] - y)
 
 
+def schedule_area(lines, size):
+    """Where a Career mission's two airports stand: one of the codes is often not seen at all at normal size."""
+    width, height = size
+    if any(re.fullmatch(r"\W*Mission Schedule\W*", l["text"]) and l["x"] < 0.1 * width and 0.55 * height < l["y"] < 0.65 * height for l in lines):
+        return 0, int(0.593 * height), int(0.302 * width), int(0.111 * height)
+    return None
+
+
 def balance_area(lines, size):
     """Where a balance of a million credits and more stands: Windows' text recognition skips "1,024,806" and reads only "cr."."""
     for l in lines:
@@ -231,7 +239,8 @@ class Reader:
         answer = self._recognise(path)
         if isinstance(answer, list):
             mark_green(path, size, answer)
-        area = radio_area(answer, size) if isinstance(answer, list) else None
+        radio = radio_area(answer, size) if isinstance(answer, list) else None
+        area = radio or (schedule_area(answer, size) if isinstance(answer, list) else None)
         if area:        # small print on blue buttons: look at it again, enlarged
             path, near = self._picture(area, 2)
             near = near and self._recognise(path)
@@ -239,7 +248,7 @@ class Reader:
                 x, y, width, height = area
                 answer = [l for l in answer if not (x <= l["x"] < x + width and y <= l["y"] < y + height)]
                 answer += [dict(text=l["text"], x=x + l["x"] // 2, y=y + l["y"] // 2, r=x + l["r"] // 2,
-                                h=l["h"] // 2, radio=True) for l in near]
+                                h=l["h"] // 2, **({"radio": True} if radio else {})) for l in near]
         area = balance_area(answer, size) if isinstance(answer, list) else None
         if area:
             path, near = self._picture(area)

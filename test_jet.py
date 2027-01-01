@@ -537,6 +537,30 @@ def small_from_high():
             f"at most {fastest:.0f} kt below 1000 ft, after {plane.t:.0f} s", log)
 
 
+def small_long_way():
+    """Tianjin on 2027-01-01: 77 km at 108 kt before the last turn took 23 minutes. Fast while there is room, slow for the final."""
+    there = atc.Runway(33.93555, -118.42209, 82.961, 300.0, 3600.0, 60.0)
+    points = [(33.72, -119.30), (33.80, -119.05), (33.893, -118.79), (33.910, -118.64)]
+    plane, log = SmallJetPlane(lat=33.70, lon=-119.55, hdg=80.0, airborne=(5200.0, 124.0)), []
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=1500.0, cruise_alt=5200.0, destination=there, land=True, ifr=True,
+                          waypoints=points), log=log.append)
+    pilot.take_over(0.5)
+    controls, step, final, fastest = pilot.update(plane.state()), 0, None, 0.0
+    while plane.t < 3000 and not pilot.result and not (plane.ground and pilot.phase in ("CIRCUIT", "FINAL")):
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2 == 0:
+            s = plane.state()
+            controls = pilot.update(s)
+            fastest = max(fastest, s.ias)
+            if pilot.phase == "FINAL":
+                final = final or s.ias
+    vs, x, y = getattr(pilot, "touchdown", (-9999.0, -9999.0, 0.0))
+    ok = pilot.result == "landed and stopped" and vs > -350 and 50 < x < 950 and abs(y) < 8 and not pilot.go_arounds and 143 < fastest < 165 and final < 125
+    return ("small jet, a long way", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {pilot.go_arounds} go-arounds, at most {fastest:.0f} kt, "
+            f"final begun at {final or 0:.0f} kt, after {plane.t:.0f} s", log)
+
+
 def small_side_wind():
     """ZJIH on 2027-01-01: 31 kt from behind and the left, on a runway 31 m wide. It went 15 m beside the middle."""
     worst = {}
@@ -727,7 +751,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
-            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(small_fast_final), pool.submit(small_side_wind), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(small_long_way), pool.submit(small_fast_final), pool.submit(small_side_wind), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
             whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, *a) for a in ((False,), (True,), (False, True))]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:

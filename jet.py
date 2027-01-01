@@ -366,6 +366,20 @@ class SmallJetPilot(JetPilot):
     DIVE = 155.0                # kt, with the gear down: well below the 210 kt it is made for
     _diving = False
 
+    BRISK, NEAR = 150.0, 14000.0        # kt below 10,000 ft, until this many m before the last turn: to Tianjin 77 km at 108 kt took 23 minutes
+    _brisk = False
+
+    def _way_to_go(self, s):
+        """Far enough from the last turn to go faster: clean, and with the height we have to lose easy to lose on the way."""
+        if not self.m.destination or not self._arriving or self.go_arounds or self._vector or self._holding or s.flaps or self.out.flaps or self.out.gear_down or len(self._legs) < 2:
+            return False
+        if self.m.survey and math.hypot(*self._to_xy(s.lat, s.lon)) < 35000.0:
+            return False
+        path = [self._to_xy(s.lat, s.lon), *(b for _, b, _ in self._legs[:-1])]
+        left = sum(math.dist(a, b) for a, b in zip(path, path[1:])) - self.NEAR
+        steep = (s.alt - min(self._low(), self.alt0 + 2000.0)) / (left / 1000.0 + 1.0)
+        return left > 0.0 and steep < (0.9 if self._brisk else 0.6) * self.IDLE_LOSES
+
     def _circuit_speed(self, s, on_base):
         """Too high for idle alone: the gear comes out early as a brake, and we go down faster and steeper."""
         speed = super()._circuit_speed(s, on_base)
@@ -381,6 +395,7 @@ class SmallJetPilot(JetPilot):
         self._diving = diving
         self.DOWN = 1800.0 if diving else type(self).DOWN
         if not diving:
-            return speed
+            self._brisk = not on_base and self._way_to_go(s)
+            return max(speed, self.BRISK) if self._brisk else speed
         self.out.gear_down = self.out.gear_down or s.ias < 200.0
         return max(speed, self.DIVE)

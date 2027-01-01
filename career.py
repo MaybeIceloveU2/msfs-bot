@@ -429,10 +429,19 @@ def moving_cost(page):
     return next((credits(l["text"]) for l in page.lines if re.search("transfer cost", l["text"], re.I)), None) or 0
 
 
+def airports(text):
+    """The codes in a line of the schedule. ZNAA is read as "Z NAA o": torn apart, and with the round button next to it."""
+    words = [re.sub(r"[^A-Z0-9]", "", w) for w in text.split()]
+    whole = [w for w in words if re.fullmatch(r"[A-Z][A-Z0-9]{3}", w)]
+    if whole or re.search("[a-z]{2}", text):         # "Runway 03R" is none
+        return whole
+    joined = "".join(w for w in words if w not in ("O", "0", "Q"))
+    return [joined] if re.fullmatch(r"[A-Z][A-Z0-9]{3}", joined) else []
+
+
 def why_not(page, airport, pay):
     """The page of a mission: why our aircraft should not take it, or None. airport: SimConnect.airport."""
-    codes = [re.sub(r"[^A-Z0-9]", "", w) for l in sorted(page.between(0.0, 0.3, 0.6, 0.67), key=lambda l: l["x"]) for w in l["text"].split()]
-    codes = [c for c in codes if re.fullmatch(r"[A-Z][A-Z0-9]{3}", c)]
+    codes = [c for l in sorted(page.between(0.0, 0.3, 0.6, 0.67), key=lambda l: l["x"]) for c in airports(l["text"])]
     if len(codes) != 2:
         return f"its airports cannot be read {codes}"
     for code, enough in zip(codes, (RUNWAY_OUT, RUNWAY_IN)):

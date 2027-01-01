@@ -538,7 +538,7 @@ def small_from_high():
 
 
 def small_fast_final():
-    """Kobe on 2027-01-01: the skip put us 20 km before the runway, high, fast and nearly in line with it."""
+    """Tajima on 2027-01-01: the skip put us 20 km before the runway, high, fast and nearly in line with it."""
     there = atc.Runway(33.93555, -118.42209, 82.961, 300.0, 3600.0, 60.0)
     a = math.radians(82.961)
     lat, lon = there.lat + (-19000.0 * math.cos(a) + 400.0 * math.sin(a)) / 111132, there.lon + (-19000.0 * math.sin(a) - 400.0 * math.cos(a)) / 92200

@@ -318,7 +318,7 @@ class SmallJetPilot(JetPilot):
 
     def _flaps(self, s, target):
         """Too fast on the final with the engine at idle: the flaps as a brake. Waiting for the speed to fall first, it kept
-        115 kt down the whole glide path of Kobe without any flaps, and had to go around."""
+        115 kt down the whole glide path of Tajima without any flaps, and had to go around."""
         super()._flaps(s, target)
         if self.phase == "FINAL" and s.flaps == self.out.flaps < self.ac.land_flaps and self.out.throttle < 0.05 and s.ias > target + 8.0:
             following = next(i for i, _ in self.ac.steps if i > s.flaps)

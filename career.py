@@ -196,6 +196,9 @@ def _maintain(page, log):
     log("maintenance: every part is good")
 
 
+MANAGE_FUEL = "(?:m?a)?nage fuel"        # its first letters are not always read
+
+
 def _fill_up(page, needed, log):
     """Three times at most: when a figure cannot be read, it stops with too little in the tank."""
     for left in (2, 1, 0):
@@ -211,7 +214,7 @@ def _fill_up(page, needed, log):
 
 def _fill(page, needed, log):
     """Half as much again as the mission needs, as long as there is weight left for the passengers."""
-    if not page.spot("manage fuel") and not page.press("f?uel and payload"):
+    if not page.spot(MANAGE_FUEL) and not page.press("f?uel and payload"):
         raise Trouble("the fuel page is not there")
 
     def tank():
@@ -244,7 +247,7 @@ def _fill(page, needed, log):
 
     now, managing = patiently(), False
     if not now:         # too little fuel is shown white on red; while managing it, it is dark on green
-        managing = page.press("manage fuel")
+        managing = page.press(MANAGE_FUEL)
         now = managing and patiently()
     if not now:
         raise Trouble("the fuel page cannot be read")
@@ -254,7 +257,7 @@ def _fill(page, needed, log):
         page.key(VK_ESCAPE)     # nothing to add
         page.sleep(2.0)
         page.look()
-    if have < want and (managing or page.press("manage fuel")):
+    if have < want and (managing or page.press(MANAGE_FUEL)):
         for _ in range(30):
             page.key(VK_PAGE_UP)
             page.look()

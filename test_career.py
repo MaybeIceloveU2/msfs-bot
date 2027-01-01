@@ -35,6 +35,7 @@ class Game:
 
     bright = False      # a button in front of a bright window cannot be read
     blind = False       # the figures cannot be read while filling up for the first time
+    clipped = False     # the first letter of "Manage Fuel" is not read
     massless = False    # nor the whole weight once the fuel is paid
 
     def go(self, page):
@@ -51,7 +52,7 @@ class Game:
         if self.page in ("fuel", "filling", "fuel pay"):
             shown = self.have if self.page == "fuel" else self.wish
             return [line("uel and Payload", 412, 187), line("" if self.red and not self.paid and self.page == "fuel" or self.blind and self.page == "filling" and self.wish != self.have and not self.paid else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line("" if self.massless and (self.paid or self.massless == "always") else f"2,{shown - 344:03d} kg", 1289, 638),
-                    line("/ 2,722 kg", 1300, 681), line("Manage Fuel" if self.page == "fuel" else "Refuel", 105, 935)] + ([line("Refuel?", 637, 391), line("Pay", 650, 608)] if "pay" in self.page else [])
+                    line("/ 2,722 kg", 1300, 681), line(("anage Fuel" if self.clipped else "Manage Fuel") if self.page == "fuel" else "Refuel", 105, 935)] + ([line("Refuel?", 637, 391), line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page == "film":
             if self.clock.now - self.changed > 60:
                 self.go("Taxi")
@@ -75,7 +76,7 @@ class Game:
     def click(self, x, y):
         hit = next((l["text"] for l in self.lines() if l["x"] <= x <= l["r"] and l["y"] <= y <= l["y"] + l["h"]), None)
         after = {("mission", "anage Aircraft"): "care", ("mission", "Fly"): "Preflight", ("care", "Fuel and Payload"): "fuel", ("care", "Update check up"): "care pay",
-                 ("care", "Delegated maintenance"): "care pay", ("fuel", "Manage Fuel"): "filling", ("filling", "Refuel"): "fuel pay", ("ready", "Ready to fly"): "Preflight",
+                 ("care", "Delegated maintenance"): "care pay", ("fuel", "Manage Fuel"): "filling", ("fuel", "anage Fuel"): "filling", ("filling", "Refuel"): "fuel pay", ("ready", "Ready to fly"): "Preflight",
                  ("menu", "Restart"): "sure", ("sure", "Yes"): "loading"}.get((self.page, hit))
         if hit == "Pay" and self.page == "fuel pay":
             self.paid.append("fuel")
@@ -146,6 +147,9 @@ for have, red, least, most in ((360, False, 540, 600), (360, True, 540, 600), (6
     g, page = game(have=have, needed=450, red=red)
     g.massless = "always"
     assert career.look_after(page, quiet) and g.page == "Preflight" and least <= g.have <= most, (have, red, g.page, g.paid, g.have)
+g, page = game(have=360, needed=450)
+g.clipped = True
+assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"] and g.have >= 640, (g.page, g.paid, g.have)
 g, page = game()
 g.bright = True
 assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"], (g.page, g.paid)

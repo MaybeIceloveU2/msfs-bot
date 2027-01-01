@@ -234,6 +234,12 @@ def _fill(page, needed, log):
                 return now
             page.sleep(1.0)
             page.look()
+        # The fuel alone: a fifth more than the mission needs, not half as much again, as we do not know how heavy we get.
+        fuel = kilos(page.between(0.15, 0.4, 0.5, 0.7), "(?:kg|k|g)?")
+        if not page.weighed and needed and len(fuel) == 2 and fuel[0] <= fuel[1]:
+            log("  the whole weight cannot be read: going by the fuel alone")
+            page.weighed = 0, max(fuel[0], 1.2 * needed) / 0.85
+            return tank()
         return None
 
     now, managing = patiently(), False

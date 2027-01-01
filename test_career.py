@@ -24,7 +24,7 @@ class Game:
     error = None
 
     def __init__(self, clock, page="mission", engine="Good", have=416, needed=312, repairs=True, check="in 24 hr", deaf=(), frozen=False, red=False):
-        self.red = red      # white on red, the fuel cannot be read
+        self.red = red      # white on red until it is filled up, the fuel cannot be read
         self.clock, self.page, self.engine, self.have, self.needed, self.repairs, self.check, self.deaf = clock, page, engine, have, needed, repairs, check, deaf
         self.frozen = frozen        # Skip does nothing either
         self.wish, self.paid, self.steps_done, self.skipped, self.began, self.keys, self.changed = have, [], 0, [], clock.now, [], clock.now
@@ -50,7 +50,7 @@ class Game:
             return rows + [line("• Good", 1341, 418 + 35 * n) for n in range(7)] + ([line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page in ("fuel", "filling", "fuel pay"):
             shown = self.have if self.page == "fuel" else self.wish
-            return [line("uel and Payload", 412, 187), line("" if self.red and self.page == "fuel" or self.blind and self.page == "filling" and self.wish != self.have and not self.paid else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line("" if self.massless and self.paid else f"2,{shown - 344:03d} kg", 1289, 638),
+            return [line("uel and Payload", 412, 187), line("" if self.red and not self.paid and self.page == "fuel" or self.blind and self.page == "filling" and self.wish != self.have and not self.paid else f"{shown // 10} {shown % 10} kg", 410, 618), line("/ 907 kg", 417, 661), line("" if self.massless and (self.paid or self.massless == "always") else f"2,{shown - 344:03d} kg", 1289, 638),
                     line("/ 2,722 kg", 1300, 681), line("Manage Fuel" if self.page == "fuel" else "Refuel", 105, 935)] + ([line("Refuel?", 637, 391), line("Pay", 650, 608)] if "pay" in self.page else [])
         if self.page == "film":
             if self.clock.now - self.changed > 60:
@@ -142,6 +142,10 @@ assert career.look_after(page, quiet) and g.paid == ["fuel", "fuel"] and 640 <= 
 g, page = game(have=360, needed=450)
 g.massless = True
 assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"] and g.have >= 640, (g.page, g.paid, g.have)
+for have, red, least, most in ((360, False, 540, 600), (360, True, 540, 600), (600, False, 600, 600)):      # never readable: a fifth more than needed
+    g, page = game(have=have, needed=450, red=red)
+    g.massless = "always"
+    assert career.look_after(page, quiet) and g.page == "Preflight" and least <= g.have <= most, (have, red, g.page, g.paid, g.have)
 g, page = game()
 g.bright = True
 assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"], (g.page, g.paid)

@@ -296,6 +296,10 @@ class Cockpit:
             self.surfaces(self.elevator.ask(c.elevator, dt), self.aileron.ask(c.aileron, dt), c.rudder)
         if self.jet and c.lever is None:
             self.jet_levers(c)
+        elif c.lever is None and c.reverse > 0.0 and self.raw["on_ground"] > 0.5 and c.throttle <= 0.0:
+            for n in range(1, self.engines + 1):
+                self.sim.event(f"THROTTLE{n}_SET", -6000)       # the PC-12 then goes to full reverse
+                self._sent.pop(f"THROTTLE{n}_AXIS_SET_EX1", None)
         elif c.lever is None:
             self.throttle(c.throttle, c.ground_idle)
         else:
@@ -632,6 +636,8 @@ def arguments():
     p.add_argument("--stay", action="store_true", help="stop on the runway after landing, do not drive to parking")
     p.add_argument("--straight", type=float, default=0.0, metavar="FT", help="after take-off straight ahead up to this height above the field")
     p.add_argument("--safe-until", metavar="LAT,LON", help="--safe-alt no longer counts once we are past this point")
+    p.add_argument("--other-end", action="store_true", help="with --mission or --career: land on the same runway from its other end")
+    p.add_argument("--glide", type=float, default=0.0, metavar="DEG", help="come down to the runway on this slope, 3 to 5.5 degrees (default: 3, or that of its lights)")
     p.add_argument("--safe-alt", type=float, default=0.0, metavar="FT", help="on the way, follow ATC down to this altitude, feet MSL")
     p.add_argument("--wait-to-land", action="store_true",
                     help="with --mission: fly over the airport first, and circle there until ATC clears the landing")
@@ -820,7 +826,9 @@ def one_flight(args, career_round):
         if info["engine_type"] == TURBOPROP and info["weight"] < 5000:
             sim.enough_runway = 650.0 if info["retractable"] else 550.0     # a Caravan is 50 ft high after some 390 m, with little in it
         if "PC-12" in info["title"]:    # the game gives the stall speed of the full weight without flaps: 91 kt
-            own.update(vs1=min(info["vs1"], 78.0), rotate=args.rotate or 82.0, climb=args.climb or 130.0, approach=args.approach or 85.0, up=1800.0)
+            own.update(vs0=58.0, vs1=min(info["vs1"], 78.0), rotate=args.rotate or 82.0, climb=args.climb or 130.0, approach=args.approach or 78.0,
+                       up=1800.0, reverse=True, brakes=1.1, drag=1e-3,        # slowed by 1.1 m/s^2 at Pajares with 60% of the brakes
+                       pitch_gain=2.5 * args.pitch_gain)     # its elevator is weak: with the usual hand the sink rate swung by 400 ft/min
         if jet:
             small = info["max_weight"] < SMALL
             aircraft = (SmallJet if small else Jet)(weight=info["weight"], max_weight=info["max_weight"], **own)
@@ -846,7 +854,7 @@ def one_flight(args, career_round):
             print("cannot fly: --park is for an aircraft on the ground")
             return 1
         mission = Mission(near=args.near and (small or not jet), pattern_height=args.pattern_height, firm_circuit=chosen, any_length=args.force, aim=args.aim, right_pattern=args.right,
-                          waypoints=args.waypoint, cruise_alt=args.cruise_alt, safe_alt=args.safe_alt,
+                          waypoints=args.waypoint, cruise_alt=args.cruise_alt, glide=args.glide and min(5.5, max(3.0, args.glide)), safe_alt=args.safe_alt,
                           safe_until=args.safe_until or (), straight=args.straight)
         if args.mission:
             try:
@@ -854,6 +862,8 @@ def one_flight(args, career_round):
             except game_plan.NoPlan as e:
                 print("cannot fly:", e)
                 return 1
+            if args.other_end:
+                mission.destination, name = other_end(mission.destination), f"{name}, from its other end"
             mission.cruise_alt = mission.cruise_alt or plan.cruise_alt
             if plan.career:
                 print("this is a Career flight: only Enter for ATC and the Mission Steps, and the altitudes of the game's route")
@@ -948,6 +958,14 @@ def one_flight(args, career_round):
             print("simulator complaint:", text)
         sim.close()
     return code
+
+
+def other_end(runway):
+    """The same runway, landed on from the other side: when the wind is behind us on the one the game wants."""
+    a = math.radians(runway.heading)
+    lat = runway.lat + runway.length * math.cos(a) / 111132.0
+    lon = runway.lon + runway.length * math.sin(a) / (111320.0 * math.cos(math.radians(runway.lat)))
+    return Runway(lat, lon, (runway.heading + 180.0) % 360.0, runway.alt, runway.length, runway.aim)
 
 
 def remember(runway):
@@ -1342,7 +1360,9 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             cockpit.control_check()
     else:       # take over the power where it is
         if career_round and career_round.skipped and pilot.m.cruise_alt:      # from here on only down
-            pilot.m.cruise_alt = min(pilot.m.cruise_alt, 100.0 * round(state.alt / 100.0))
+            # ... but not below the circuit: at Stara Ves the skip ended 1,700 ft over the field, lower than the hills around it.
+            circuit = pilot.m.destination.alt + max(pilot.m.pattern_height, 2000.0) if pilot.m.destination else 0.0
+            pilot.m.cruise_alt = min(pilot.m.cruise_alt, max(circuit, 100.0 * round(state.alt / 100.0)))
         pilot.take_over(cockpit.power())
     os.makedirs("logs", exist_ok=True)
     path, skip = os.path.join("logs", time.strftime("flight-%Y%m%d-%H%M%S.csv")), SkipKey()

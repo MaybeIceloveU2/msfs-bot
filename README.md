@@ -2,7 +2,7 @@
 
 **Version 0.2** · Take-off, route, ATC, landing and taxi to parking, in plain Python over SimConnect.
 
-> Tested in the game on Windows 11 with five aircraft only: Cessna 172 (G1000), Cessna 208B, Boeing 737 Max 8, Cirrus Vision Jet G2 and, for a single flight, Pilatus PC-12 NGX. For use in the game only, never for real flying.
+> Tested in the game on Windows 11 with five aircraft only: Cessna 172 (G1000), Cessna 208B, Boeing 737 Max 8, Cirrus Vision Jet G2 and, for two flights, Pilatus PC-12 NGX. For use in the game only, never for real flying.
 > This project is not affiliated with Microsoft or Asobo Studio.
 
 The bot takes off, flies and lands by itself through SimConnect.
@@ -130,7 +130,7 @@ The lock ends when the bot ends. Use `--no-lock` if you do not want it: holding 
 - Before the flight: if the destination's runway is too short even without wind, it does not take off.
 - On the approach it keeps measuring the wind. If the runway is too short, it goes around and tries once more. After that it circles and does not land until ATC gives another runway or you take over with Ctrl+Alt+Q. **It does not look for another airport, and does not watch the fuel while circling.**
 - If the wind changes after the touchdown, all it can do is brake fully.
-- Cargo missions: two flown. Cessna 208B from Arezzo to a 497 m runway at Rheine (grade S); PC-12 from Tournon to Pajares de los Oteros (grade C: it crashed on the first take-off, and its final is not steady yet). The bot does not choose cargo missions by itself; accept one in the game and start `python fly.py --career` on its page.
+- Cargo missions: three flown. Cessna 208B from Arezzo to a 497 m runway at Rheine (grade S); PC-12 from Tournon to Pajares de los Oteros (grade C: it crashed on the first take-off) and from Stadtlohn to Hniezdne (grade A, but it came down with the wheels up; fixed since, not flown again yet). The bot does not choose cargo missions by itself; accept one in the game and start `python fly.py --career` on its page.
 - The braking figures of the Cessna 208 and the 737 come from landings in the game. Those of piston aircraft are estimates.
 - `--force` skips this check.
 
@@ -164,6 +164,8 @@ The lock ends when the bot ends. Use `--no-lock` if you do not want it: holding 
 | `--no-learning` | Do not learn from this flight, nor use what was learnt |
 | `--no-autopilot` | Fly by hand all the way |
 | `--waypoint 13.95,100.70` | Fly over this point before landing (repeatable) |
+| `--glide 4.5` | Come down to the runway more steeply than 3 degrees, over a ridge before it |
+| `--other-end` | With `--mission` or `--career`: land on the same runway from its other end, when the wind is behind you on the planned one |
 | `--cruise-alt 3000` | Altitude for the waypoints, feet above sea level |
 | `--safe-alt 6800` | Do not go below this even if ATC says so, feet above sea level |
 | `--safe-until 33.22,131.70` | `--safe-alt` no longer counts past this point |

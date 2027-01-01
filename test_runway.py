@@ -26,6 +26,11 @@ def runway(length, heading=70.0):
                       heading, FIELD + 4.0, length, 330.0)
 
 
+# One that answers its elevator as lazily as the game's Pilatus PC-12 did at Pajares, where the sink rate swung by 400 ft/min.
+GAME_PC12 = {**GAME_CARAVAN, "mass": 3500, "vs0": 58, "vs1": 78, "area": 25.8, "power": 900e3, "thrust": 14000, "trim_step": 0.4, "notches": 3,
+             "measured": {**GAME_CARAVAN["measured"], "elev": 55}}
+
+
 def tail(kt):
     return wind(250, kt)
 
@@ -43,6 +48,8 @@ CASES = {
     "Caravan, short strip": ("prop", 497, NO_WIND, {}, "lands"),
     "Caravan, short strip, crosswind": ("prop", 497, wind(160, 10), {}, "lands"),
     "Caravan, short strip, tailwind": ("prop", 497, tail(5), {}, "circles"),
+    "PC-12, calm": ("pc12", 1100, NO_WIND, {}, "lands"),
+    "PC-12, short strip behind a ridge": ("pc12", 546, NO_WIND, {"glide": 4.5}, "lands"),
     "Caravan, headwind": ("prop", 1000, wind(70, 12), {}, "lands"),
 }
 
@@ -52,15 +59,21 @@ def fly(name, verbose=False):
     jet, log = kind == "jet", []
     a = math.radians(250.0)
     where = dict(lat=LAT + 12000 * math.cos(a) / 111132.0, lon=LON + 12000 * math.sin(a) / 108000.0, hdg=250.0, field=FIELD, wind=blowing)
-    mission = Mission(pattern_height=3000.0 if jet else 1000.0, runway=runway(length), land=True, any_length=extra.get("any_length", False))
+    mission = Mission(pattern_height=3000.0 if jet else 1000.0, runway=runway(length), land=True, any_length=extra.get("any_length", False),
+                      glide=extra.get("glide", 0.0))
     say = print if verbose else log.append
     if jet:
         plane = JetPlane(airborne=(3000.0, 215.0), **where)
         pilot = JetPilot(Jet(**{**GAME_737, "weight": plane.m}), mission, log=say)
+    elif kind == "pc12":
+        plane = Plane(**{**GAME_PC12, **where}, airborne=(1000.0, 110.0))
+        pilot = Pilot(Aircraft(58, 78, climb=130, approach=78, flap_notches=3, turboprop=True, pitch_gain=2.5, reverse=True, brakes=1.1, drag=1e-3),
+                      mission, log=say)
     else:
         plane = Plane(**{**GAME_CARAVAN, **where}, airborne=(1000.0, 110.0))
         pilot = Pilot(Aircraft(50, 68, flap_notches=2, turboprop=True), mission, log=say)
     pilot.take_over(0.5)
+    swings = []
     controls, step, circled, gear_out, turned = pilot.update(plane.state()), 0, 0.0, 0.0, False
     while plane.t < 4200 and not pilot.result and circled < 700:
         plane.step(controls, 1 / 60)
@@ -70,6 +83,8 @@ def fly(name, verbose=False):
         controls = pilot.update(plane.state())
         if plane.ground and pilot.phase not in ("ROLLOUT", "FLARE"):
             return name, False, f"on the ground in {pilot.phase}", log
+        if kind == "pc12" and pilot.phase == "FINAL" and 100 < plane.h / 0.3048 < 400:
+            swings.append(pilot._last.vs)
         if pilot.go_arounds >= extra.get("calm_after", 99):
             plane.we = plane.wn = 0.0
         if pilot._holding and pilot.phase == "CIRCUIT":
@@ -86,6 +101,8 @@ def fly(name, verbose=False):
         return name, good, f"did not land: {pilot.go_arounds} approaches, circled for {circled / 60:.0f} min, {pilot.result}", log
     if pilot.result != "landed and stopped":
         return name, False, f"ended in {pilot.phase}: {pilot.result}", log
+    if swings and max(swings) - min(swings) > 450.0:
+        return name, False, f"the sink rate swings between {min(swings):.0f} and {max(swings):.0f} ft/min", log
     stop = pilot._to_xy(plane.lat, plane.lon)[0]
     times = {"calm_after": 1, "other_way": 2}
     good = stop < length and pilot.go_arounds == sum(n for k, n in times.items() if k in extra)

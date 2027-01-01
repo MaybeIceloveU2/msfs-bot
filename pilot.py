@@ -79,6 +79,7 @@ class Aircraft:
     brakes: float = 0.0         # how it slows down after the touchdown, m/s^2 ...
     drag: float = 0.0           # ... and that much more per (m/s of airspeed)^2
     up: float = 900.0           # ft/min at most, climbing on the autopilot
+    reverse: bool = False       # its propeller can push backwards, and the cockpit knows how to ask for it
 
     def __post_init__(self):
         # Turboprop: from five landings of the game's Caravan, whose flat propeller does much of it. Others: a guess.
@@ -105,6 +106,7 @@ class Mission:
     safe_until: tuple = ()              # (lat, lon): from there on the hills are behind us
     limits: list = field(default_factory=list)      # [(low, high)] ft MSL to keep to at each waypoint, 0 = any; or empty
     ifr: bool = False                   # ATC decides when we go down, and may lead us by headings
+    glide: float = 0.0                  # degrees, a steeper way down than usual: over a ridge before the runway
     safe_alt: float = 0.0               # ft MSL, clear of the hills: ATC may send us down to here; 0 = to cruise_alt
     runway: object = None               # atc.Runway; without it the start heading is the runway
     destination: object = None          # atc.Runway at another airport: land there, over the waypoints
@@ -190,6 +192,7 @@ class Pilot:
         self._tail = None           # tailwind on final, m/s, averaged over some seconds
         self._refused = 0           # approaches broken off because the runway is too short in this wind
         self._on_path = False       # on final: reached the glide path
+        self._gear_up_later, self._rising = False, 0.0
         self._hills, self._looked = [], -99.0       # [(place, ft)] of the high ground seen around the airport
         self._before_hills = None       # the circuit's altitude before a hill made it higher
         self._turned_down = set()   # runways ATC wanted that are too short
@@ -287,7 +290,7 @@ class Pilot:
     def _use_runway(self, runway):
         self.lat0, self.lon0, self.course = runway.lat, runway.lon, runway.heading
         self.alt0, self.aim, self._length, self._usual_aim = runway.alt, runway.aim, runway.length, None
-        self.glide, self._papi = GLIDE, ()
+        self.glide, self._papi = math.tan(math.radians(self.m.glide)) if self.m.glide else GLIDE, ()
         self._normal = self._normal or (self.ac.approach, self.ac.brakes)
         (self.ac.approach, self.ac.brakes), self._short = self._normal, False
         if runway.papi and self.FLATTEST <= runway.papi[1] <= self.STEEPEST:
@@ -566,6 +569,8 @@ class Pilot:
         if ground > self.alt0 + 300.0:
             self._hills.append((here, ground))
         highest, need = self._clear_of_hills()
+        if self.m.firm_circuit and self.pattern_alt > highest + 1000.0:
+            return      # a height somebody chose for this place: every change begins the circuit anew
         if need > self.pattern_alt + 50.0:
             # A higher circuit is a longer one, and may only reach the next, higher hill (at Matsuyama four times round,
             # 55 minutes): about to turn in, and well above this hill, we turn in.
@@ -836,6 +841,8 @@ class Pilot:
         self._limit_torque(s, dt)
         getattr(self, "_do_" + self.phase.lower())(s, dt)
         self.out.autopilot = self._autopilot_target(s)
+        if self._gear_up_later and s.agl > 150.0 and self.phase in ("CLIMB", "CIRCUIT"):
+            self._gear_up_later = self.out.gear_down = False
         self._last = s
         return self.out
 
@@ -870,6 +877,10 @@ class Pilot:
 
     def _do_climb(self, s, dt):
         """Straight ahead until it is safe to turn."""
+        if self.go_arounds and s.on_ground and s.ias < 0.95 * self.ac.vs0:      # it sank onto the runway all the same
+            self.log("  on the runway after all: stopping here")
+            self.touchdown = (self._last.vs, *self._to_xy(s.lat, s.lon))
+            return self._enter("ROLLOUT", s)
         self._follow(s, dt, (0.0, 0.0), (1000.0, 0.0), max_bank=15.0)
         self._hold_altitude(s, dt, self.pattern_alt, self.ac.pattern)
         height = s.alt - self.alt0
@@ -1001,12 +1012,14 @@ class Pilot:
                 if self._holding:
                     self.log("  NOT LANDING HERE: circling over the airport. Take over with Ctrl+Alt+Q, or let ATC give another runway")
                 return
-        if 100 < s.agl < 200 and not (abs(y) < 25 and abs(error) < 60 and abs(s.bank) < 12
+        # Near the ground, but not just over a ridge on the way (Stara Ves: 190 ft above one, 850 ft above the runway).
+        if 100 < s.agl < 200 and height < 400 and not (abs(y) < 25 and abs(error) < 60 and abs(s.bank) < 12
                                       and -8 < s.ias - self.ac.approach < 20):
             self._go_around(s, f"not stable: {y:+.0f} m sideways, {-error:+.0f} ft on the path, {s.ias:.0f} kt, bank {s.bank:+.0f}")
             self._aim_deeper()
-        elif s.agl < clamp((self._uphill * gs - s.vs / 60.0) * self.FLARE_TIME, *self.FLARE_HEIGHTS):      # the faster the sink, the earlier the flare
+        elif height < 400 and s.agl < clamp((self._uphill * gs - s.vs / 60.0) * self.FLARE_TIME, *self.FLARE_HEIGHTS):      # the faster the sink, the earlier the flare
             self._flare_vs, self._flare_h = s.vs, max(s.agl, 15.0)
+            self._rising = self._uphill * gs * 60.0
             self._enter("FLARE", s)
 
     def _watch_papi(self, s, x, height):
@@ -1025,7 +1038,8 @@ class Pilot:
         self.go_arounds += 1
         self._on_path = False
         self._climbing = True
-        self.out.gear_down = False
+        self._gear_up_later = s.agl < 150.0             # it may still touch the ground: the PC-12 came down on its belly
+        self.out.gear_down = self.out.gear_down and self._gear_up_later
         self.out.flaps = min(1, self.ac.flap_notches)
         self._enter("CLIMB", s)
 
@@ -1051,7 +1065,12 @@ class Pilot:
         if s.agl < 12:
             self.out.rudder = clamp(0.03 * wrap(self.course - s.hdg) - 0.03 * self._r, -0.5, 0.5)
         # Let the sink rate fade smoothly from what we arrived with to a gentle touchdown.
-        rise = self._uphill * math.hypot(s.ve, s.vn) * 60.0     # the ground comes up to meet us, ft/min
+        # How fast the ground comes up to meet us, ft/min: seen now, as a runway not flown over before may fall away
+        # (Stara Ves: 1.5% down; we flew along 17 ft above it until it was too late).
+        if 0.0 < s.agl < 60.0 and self._last.agl > 0.0 and dt > 0.0:
+            seen = clamp(s.vs - (s.agl - self._last.agl) / dt * 60.0, -400.0, 400.0)
+            self._rising += clamp(dt / 0.8, 0.0, 1.0) * (seen - self._rising)
+        rise = self._rising
         entry = min(self._flare_vs, -200.0)
         sink = self.SOFT + rise + (entry - self.SOFT - rise) * clamp(s.agl / self._flare_h, 0.0, 1.0)
         # Lead the target: speed is bleeding off, so lift needs more nose every second.
@@ -1073,10 +1092,12 @@ class Pilot:
         self._steer_ground(s, self._to_xy(s.lat, s.lon))
         speed = math.hypot(s.ve, s.vn)
         self.out.ground_idle = s.on_ground
+        if getattr(self.ac, "reverse", False):
+            self.out.reverse = 1.0 if s.on_ground and speed > 10.0 else 0.0
         if s.on_ground and s.t - self._phase_t > (0.4 if self._short else 1.5):
             # Brake harder if the runway is running out.
             left = self._length - self._to_xy(s.lat, s.lon)[0] - 200.0 if self._length else 1e9
-            most = 1.0 if speed ** 2 / 2.0 > self.HARD * max(left, 1.0) else 0.6
+            most = 1.0 if speed ** 2 / 2.0 > self.HARD * max(left, 1.0) or self._short and self.ac.reverse else 0.6
             self.out.brake = min(most, self.out.brake + (1.0 if self._short else 0.25) * dt)
             if left < -260.0:
                 self.out.brake = 1.0

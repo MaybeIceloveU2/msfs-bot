@@ -537,6 +537,26 @@ def small_from_high():
             f"at most {fastest:.0f} kt below 1000 ft, after {plane.t:.0f} s", log)
 
 
+def small_side_wind():
+    """ZJIH on 2027-01-01: 31 kt from behind and the left, on a runway 31 m wide. It went 15 m beside the middle."""
+    worst = {}
+    for side in (240, 120):
+        plane, log = SmallJetPlane(wind=wind((70 + side) % 360, 31)), []
+        pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=1500.0), log=log.append)
+        first = plane.state()
+        controls, h, step, worst[side] = pilot.update(first), math.radians(first.hdg), 0, 0.0
+        while plane.t < 60 and (plane.t < 5 or plane.ground):
+            plane.step(controls, 1 / 60)
+            controls.trim, step = 0, step + 1
+            if step % 2 == 0:
+                s = plane.state()
+                controls = pilot.update(s)
+                north, east = (s.lat - first.lat) * 111132, (s.lon - first.lon) * 111320 * math.cos(math.radians(s.lat))
+                worst[side] = max(worst[side], abs(east * math.cos(h) - north * math.sin(h)))
+        worst[side] += 99.0 * plane.ground
+    return "small jet, take-off in a strong side wind", max(worst.values()) < 4.0, f"at most {worst[240]:.1f} and {worst[120]:.1f} m beside the middle", log
+
+
 def small_fast_final():
     """Tajima on 2027-01-01: the skip put us 20 km before the runway, high, fast and nearly in line with it."""
     there = atc.Runway(33.93555, -118.42209, 82.961, 300.0, 3600.0, 60.0)
@@ -707,7 +727,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
-            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(small_fast_final), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(small_fast_final), pool.submit(small_side_wind), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
             whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, *a) for a in ((False,), (True,), (False, True))]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:

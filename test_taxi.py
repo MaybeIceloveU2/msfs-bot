@@ -411,6 +411,15 @@ def test_pho_chau():
     return ok
 
 
+def test_wrong_way_round():
+    """ZJIH: the game gives 291 degrees for a runway whose first end is "12"."""
+    from simconnect import first_heading
+    good = ([first_heading(h, n) for h, n in ((291.0, 12), (111.0, 12), (175.0, 18), (355.0, 36), (4.0, 36), (20.0, 36), (330.0, 1), (190.0, 36))]
+            == [111.0, 111.0, 175.0, 355.0, 4.0, 20.0, 330.0, 10.0]) and first_heading(90.0, 37) == 90.0
+    print(f"{'ok  ' if good else 'FAIL'} a runway given the wrong way round")
+    return good
+
+
 def test_exits_behind():
     """Tajima: stopped in the middle of the 1298 m runway, every taxiway behind us: turn round on it."""
     nodes = [(39, 664), (29, 479), (21, 305), (-33, -635), (23, 308), (26, 380), (30, 390), (38, 398), (51, 403), (86, 401),
@@ -450,6 +459,8 @@ if __name__ == "__main__":
     if not test_exits_behind():
         sys.exit(1)
     test_military()
+    if not test_wrong_way_round():
+        sys.exit(1)
     if not test_pho_chau():
         sys.exit(1)
     if not test_kasaoka():

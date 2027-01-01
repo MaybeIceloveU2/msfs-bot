@@ -49,6 +49,11 @@ def find_dll():
     raise SimConnectError("SimConnect DLL not found; set MSFS_SIMCONNECT_DLL to its full path")
 
 
+def first_heading(heading, number):
+    """Which way the first end of a runway points. At one airport (ZJIH) the game gives 291 degrees for "12": the other way."""
+    return (heading + 180.0) % 360.0 if 1 <= number <= 36 and abs((heading - 10.0 * number + 180.0) % 360.0 - 180.0) > 90.0 else heading
+
+
 class SimConnect:
     def __init__(self, name="msfs-bot", dll=None):
         self.dll = ctypes.WinDLL(dll or find_dll())
@@ -208,6 +213,7 @@ class SimConnect:
             else:
                 v = struct.unpack_from("<3d3f4i", body)
                 r = dict(zip(("lat", "lon", "alt", "heading", "length", "width"), v), ends=(v[6:8], v[8:10]), starts=[], lights=[])
+                r["heading"] = first_heading(r["heading"], v[6])
                 runways[unique] = r
                 found["runways"].append(r)
         for r in runways.values():

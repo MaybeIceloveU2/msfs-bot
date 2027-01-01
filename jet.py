@@ -326,6 +326,7 @@ class SmallJetPilot(JetPilot):
             if s.ias < self.ac.clean + (10.0 if following == self.ac.land_flaps else 30.0) and target < self.ac.lowest(s.flaps):     # else they come in again
                 self.out.flaps = following
 
+    LEAN = 0.025                # rudder a second for every degree the nose is off
     ROOM = 11.0                 # kt to stay above the speed at which the aircraft takes the engine
     _pushed = 0.0
 
@@ -342,8 +343,15 @@ class SmallJetPilot(JetPilot):
         return pushes
 
     def _steer_ground(self, s, x_y):
+        """A side wind turns the nose into it all the way: hold the rudder against that, not only once we are far beside."""
         Pilot._steer_ground(self, s, x_y)
-        self.out.rudder *= self.STEER
+        if s.ias > 25:
+            aim = self.course - clamp(0.9 * x_y[1] * 20.0 / max(s.ias, 20.0), -12.0, 12.0)
+            err = (aim - s.hdg + 180.0) % 360.0 - 180.0
+            self._lean = clamp(self._lean + self.LEAN * clamp(err, -6.0, 6.0) * min(s.t - self._last.t, 0.25), -0.5, 0.5)
+        else:
+            self._lean = 0.0
+        self.out.rudder = clamp(self.out.rudder * self.STEER + self._lean, -1.0, 1.0)
 
     def _use_runway(self, runway):
         Pilot._use_runway(self, runway)

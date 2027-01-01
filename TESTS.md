@@ -1,10 +1,10 @@
 # Test status
 
-Last updated: 2026-12-31. **PASS** = did what it should. **PARTIAL** = got there, but with help or with a known flaw. **FAIL** = did not. **NOT TRIED** = only written or only simulated.
+Last updated: 2027-01-01. **PASS** = did what it should. **PARTIAL** = got there, but with help or with a known flaw. **FAIL** = did not. **NOT TRIED** = only written or only simulated.
 
 ## 1. Automated suites (no game needed)
 
-Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and passed.
+Run with `python test_<name>.py`. All eleven were run on 2027-01-01 and passed.
 
 | Suite | What it checks | Cases printed | Result |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit, an engine that takes over when slow, an autopilot that weaves in the wind | 36 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
 | `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, not braking for our own echo | 15 | PASS |
-| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short | 10 | PASS |
+| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip | 13 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
 | `test_mission.py` | Reading the game's flight plan | 2 | PASS |
@@ -90,6 +90,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | ZSUU - VVVH | Career | -95 ft/min, 0.1 m off | PASS | **Mission completed**, flown all the way in 2 h 6 min: at 26,500 ft ATC saw us at FL250, the climb step stayed open and no skip was offered. It paid more than a skipped flight. Now the bot climbs on while that step is open |
 | 01-01 | Vision Jet | ZGBH - ZGGG | Career | -111 ft/min, 0.1 m off | PASS | **Mission completed**. The step "cancel IFR" was never ticked after the landing; the skip to the shutdown led past it |
 | 01-01 | Vision Jet | ZGMX - RCSS | Career | -119 ft/min, 0.1 m off | PASS | **Mission completed** |
+| 01-01 | Cessna 208B Cargo | LIQB - ETHE | Career | -157 ft/min, 0.2 m off | PARTIAL | **Mission completed**, grade S, +446,710 Cr.: the first cargo mission and the first with the Caravan. The cargo made it 420 kg too heavy; off the ground after 261 m of 660 m, after a backtrack and a U-turn. On the 497 m runway it touched down only 3 m behind the start (it aims 50 m further in since then, which has only been simulated) and stood after 239 m. Started again three times: the hangar page was taken for a flight, the weight was refused, and once in the air for a faster approach. Mission chosen and aircraft moved by the user |
 
 ## 3. Career features
 
@@ -98,7 +99,8 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | Choose the next VIP mission, move the aircraft there | PASS | PASS | |
 | Maintenance check and refuelling | PASS | PASS | |
 | Skip Preflight and Taxi | PASS | PASS | Failed once when the panel title was unreadable; fixed |
-| Backtrack on the runway and U-turn | PASS | PASS | VVPO runway 18 |
+| Backtrack on the runway and U-turn | PASS | PASS | VVPO runway 18; LIQB runway 30, only 21.5 m wide |
+| Short strip with a turboprop: touch down early, brake at once | PASS | PARTIAL | ETHE, 497 m: stood after 239 m, but touched down 3 m behind the start |
 | Take-off, climb on NAV, skip to the descent | PASS | PASS | |
 | Steady speed on final | PASS | PASS | ZLUU: 80 to 82 kt from about 1,700 ft down |
 | "Cancel IFR" step after the skip | - | FAIL | The game keeps the radio on the departure airport, so Enter does nothing. The bot flies on |

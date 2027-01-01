@@ -40,6 +40,9 @@ CASES = {
     "737, told to land anyway": ("jet", 2100, tail(18), {"any_length": True}, "lands"),
     "Caravan, calm": ("prop", 1100, NO_WIND, {}, "lands"),
     "Caravan, tailwind": ("prop", 1100, tail(15), {}, "circles"),
+    "Caravan, short strip": ("prop", 497, NO_WIND, {}, "lands"),
+    "Caravan, short strip, crosswind": ("prop", 497, wind(160, 10), {}, "lands"),
+    "Caravan, short strip, tailwind": ("prop", 497, tail(5), {}, "circles"),
     "Caravan, headwind": ("prop", 1000, wind(70, 12), {}, "lands"),
 }
 
@@ -106,8 +109,14 @@ def sums():
     small = Pilot(Aircraft(50, 68, flap_notches=2, turboprop=True), log=lambda text: None)
     small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 2000.0, 200.0))
     assert not small.too_short(10 * KT) and small.landing_distance() < 1100
-    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 700.0, 200.0))
+    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 350.0, 200.0))
+    assert not small._short and small.aim == 200.0 and small.ac.approach == 85.0        # nothing helps here: as usual
     assert "without wind" in small.too_short() and "tailwind" in small.too_short(3.0) and "headwind" in small.too_short(-3.0)
+    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 497.0, 200.0))
+    assert small._short and not small.too_short() and "tailwind" in small.too_short(3.0) and small.aim == 90.0 and small.ac.approach == 85.0
+    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 2000.0, 200.0))
+    assert not small._short and small.ac.approach == 85.0 and small.aim == 200.0
+    small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 350.0, 200.0))
     small.m.any_length = True
     assert not small.too_short()
     # ATC may not send us to a runway that is too short, and says it only once.

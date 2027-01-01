@@ -142,6 +142,11 @@ class Pilot:
     OVER_HILLS = 1000.0, 2000.0     # ft to stay above the highest ground seen around the airport, where no ATC gives the altitude
     SLOWING = 3000.0            # m to lose the cruising speed in before the last turn
     FLOAT, BRAKES_AFTER = 3.0, 1.0      # s from the aim point to the touchdown, and from there to working brakes
+    # Landing a turboprop on a short strip: m, m/s^2, s. At Rheine, 497 m, the Caravan aimed at 40 m, touched down 3 m
+    # behind the start and stood after 239 m: so aim as far in as the strip allows, up to SHORT_FAR.
+    SHORT_AIM, SHORT_FAR, SHORT_BRAKES, SHORT_AFTER = 40.0, 90.0, 2.2, 2.0
+    _short = False              # we land like that now
+    _normal = None              # approach speed and brakes for any other runway
     SPARE = 1.15                # the runway must be this much longer than what we work out
     HARD = 1.5                  # m/s^2 needed to stop in time from which on we brake with all there is
     ANSWER = 9.6, 25.0          # degrees of pitch and degrees/s of roll per full control that the numbers above suit
@@ -156,7 +161,9 @@ class Pilot:
         self._last = None
         self._p = self._q = self._r = 0.0
         self._calm, self._stick, self._stroke, self._stir, self._turns = self.ac.calm, 0.0, 0.0, 0.0, 0.0
-        self._int_pitch = self._int_roll = 0.0
+        self._int_pitch = self._int_roll = self._int_nose = 0.0
+        if getattr(aircraft, "turboprop", False):
+            self.HIGHEST = 25000.0
         self._alpha = 0.0
         self._thr_int = 0.5
         self._cap = 1.0
@@ -279,12 +286,30 @@ class Pilot:
         self.lat0, self.lon0, self.course = runway.lat, runway.lon, runway.heading
         self.alt0, self.aim, self._length, self._usual_aim = runway.alt, runway.aim, runway.length, None
         self.glide, self._papi = GLIDE, ()
+        self._normal = self._normal or (self.ac.approach, self.ac.brakes)
+        (self.ac.approach, self.ac.brakes), self._short = self._normal, False
         if runway.papi and self.FLATTEST <= runway.papi[1] <= self.STEEPEST:
             before = self.aim, self.too_short()
             self.aim, self._papi = max(runway.papi[0], 100.0), tuple(runway.papi)
             self.glide = math.tan(math.radians(runway.papi[1]))
             if self.too_short() and not before[1]:      # the same angle, but touch down earlier
                 self.aim = before[0]
+        if getattr(self.ac, "turboprop", False) and self.too_short():
+            self._land_short()
+
+    def _land_short(self):
+        """Touch down right behind the start of the runway and brake at once with all there is; slower too, if that is
+        not enough: a heavy Caravan then drops onto the runway. Only if it makes the runway long enough."""
+        before = self.aim, self.ac.approach, self.ac.brakes
+        self._short, self.aim, self.ac.brakes = True, min(self.aim, self.SHORT_AIM), max(self.ac.brakes, self.SHORT_BRAKES)
+        if self.too_short():
+            self.ac.approach = min(self.ac.approach, max(1.3 * self.ac.vs0, 1.15 * self.ac.vs1))
+        if self.too_short():
+            self._short, (self.aim, self.ac.approach, self.ac.brakes) = False, before
+        else:
+            spare = (self._length - self.landing_distance()) / self.SPARE
+            self.aim = max(self.aim, min(before[0], self.SHORT_FAR, self.aim + spare))
+            self.log(f"  a short runway, {self._length:.0f} m: aiming {self.aim:.0f} m behind its start at {self.ac.approach:.0f} kt and braking hard")
 
     # ---- is the runway long enough?
 
@@ -295,7 +320,7 @@ class Pilot:
         tail *= 1.5 if tail > 0 else 0.5        # as airlines reckon: it may be worse near the ground than up here
         air = 0.95 * self.ac.approach * KT * thin
         speed = max(air + tail, 5.0)
-        way = self.aim + (self.FLOAT + self.BRAKES_AFTER) * speed
+        way = self.aim + (self.SHORT_AFTER if self._short else self.FLOAT + self.BRAKES_AFTER) * speed
         while speed > 0:
             slowing = self.ac.brakes + self.ac.drag * max(speed - tail, 0.0) ** 2 + G * self._uphill * FT
             way += speed * 0.05
@@ -316,6 +341,7 @@ class Pilot:
         """The same for another runway, before we choose it; nothing is known of the wind there."""
         trial = copy.copy(self)
         trial.ac, trial._uphill = copy.copy(self.ac), 0.0
+        trial.log = lambda text: None
         trial._use_runway(runway)
         return trial.too_short()
 
@@ -782,10 +808,12 @@ class Pilot:
 
     def _steer_ground(self, s, x_y):
         """Rudder and nose wheel to the centreline."""
-        aim = self.course - clamp(0.9 * x_y[1] * 20.0 / max(s.ias, 20.0), -12.0, 12.0)
+        aim = self.course - clamp(1.5 * x_y[1] * 20.0 / max(s.ias, 20.0), -12.0, 12.0)
         err = wrap(aim - s.hdg)
+        # A wind from the side turns the nose into it all the time: a heavy Caravan drifted 19 m in 15 kt of it.
+        self._int_nose = clamp(self._int_nose + 0.03 * err * clamp(s.t - self._last.t, 0.0, 0.1), -0.4, 0.4) if s.ias > 20 else 0.0
         k = clamp(35.0 / max(s.ias, 20.0), 0.35, 1.0)
-        self.out.rudder = clamp(k * (0.06 * err - 0.05 * self._r), -1.0, 1.0)
+        self.out.rudder = clamp(k * (0.06 * err - 0.05 * self._r) + self._int_nose, -1.0, 1.0)
 
     # ---- the flight, phase by phase
 
@@ -1000,7 +1028,7 @@ class Pilot:
         """Something threw us off just before the runway, such as the wind behind a ridge. It is likely to be there the
         next time too: come in higher over that place, by touching down further along, as far as the runway allows."""
         usual = self._usual_aim = self._usual_aim or self.aim
-        if not self._length or self.aim > usual:
+        if not self._length or self.aim > usual or self._short:
             return
         for more in (self.DEEPER, 0.75 * self.DEEPER, 0.5 * self.DEEPER):
             self.aim = usual + more
@@ -1028,7 +1056,7 @@ class Pilot:
             self.log(f"  touchdown: {self._last.vs:.0f} ft/min, {s.ias:.0f} kt, {y:+.1f} m from the centreline")
             self.touchdown = (self._last.vs, x, y)
             self._enter("ROLLOUT", s)
-        elif x > self.aim + 900:
+        elif x > (min(self.aim + 900.0, 0.42 * self._length) if self._short else self.aim + 900.0):
             self._go_around(s, "floated too far")
 
     def _do_rollout(self, s, dt):
@@ -1038,11 +1066,11 @@ class Pilot:
         self._steer_ground(s, self._to_xy(s.lat, s.lon))
         speed = math.hypot(s.ve, s.vn)
         self.out.ground_idle = s.on_ground
-        if s.on_ground and s.t - self._phase_t > 1.5:
+        if s.on_ground and s.t - self._phase_t > (0.4 if self._short else 1.5):
             # Brake harder if the runway is running out.
             left = self._length - self._to_xy(s.lat, s.lon)[0] - 200.0 if self._length else 1e9
             most = 1.0 if speed ** 2 / 2.0 > self.HARD * max(left, 1.0) else 0.6
-            self.out.brake = min(most, self.out.brake + 0.25 * dt)
+            self.out.brake = min(most, self.out.brake + (1.0 if self._short else 0.25) * dt)
             if left < -260.0:
                 self.out.brake = 1.0
                 self.result = "ran off the end of the runway"

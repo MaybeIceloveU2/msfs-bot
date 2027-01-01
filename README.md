@@ -130,6 +130,7 @@ The lock ends when the bot ends. Use `--no-lock` if you do not want it: holding 
 - Before the flight: if the destination's runway is too short even without wind, it does not take off.
 - On the approach it keeps measuring the wind. If the runway is too short, it goes around and tries once more. After that it circles and does not land until ATC gives another runway or you take over with Ctrl+Alt+Q. **It does not look for another airport, and does not watch the fuel while circling.**
 - If the wind changes after the touchdown, all it can do is brake fully.
+- Cargo missions: one flown, with the Cessna 208B from Arezzo to a 497 m runway at Rheine (grade S). The bot does not choose cargo missions by itself; accept one in the game and start `python fly.py --career` on its page.
 - The braking figures of the Cessna 208 and the 737 come from landings in the game. Those of piston aircraft are estimates.
 - `--force` skips this check.
 

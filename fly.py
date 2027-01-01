@@ -751,11 +751,16 @@ def go_on(until, only_there=False):
 
 def begin_career(sim, career_round):
     """The Career on the ground: the mission's page, the walk around, the taxi. True if we may go on and fly."""
-    if (preflight.one_look(sim, {"air": ("SIM ON GROUND", "bool")}) or {}).get("air", 1) < 0.5 or career_round.skipped:
+    if career_round.skipped:
         return True
+    flying = (preflight.one_look(sim, {"ground": ("SIM ON GROUND", "bool")}) or {}).get("ground", 1) < 0.5
     reader = Reader(every=0.6)
     page = career.Screen(reader, click_game, career.press_key)
     try:
+        if flying:          # or only the game's menu: on the page of the mission to Rheine it said the same
+            page.look()
+            if not (page.spot("fly", 0.8) and page.spot("m?anage aircraft")):
+                return True
         if career.look_after(page):
             time.sleep(10.0)
         skip = SkipKey()
@@ -809,6 +814,8 @@ def one_flight(args, career_round):
         if info["engine_type"] == PISTON and info["weight"] < 1500 and info["vs1"] < 60:
             sim.enough_runway = 550.0       # a light Cessna is off the ground after some 250 m
             own["calm"] = 0.4               # and answers the elevator six times as fast as a Caravan
+        if info["engine_type"] == TURBOPROP and info["weight"] < 4500:
+            sim.enough_runway = 550.0       # a Caravan is 50 ft high after some 390 m, with little in it
         if jet:
             small = info["max_weight"] < SMALL
             aircraft = (SmallJet if small else Jet)(weight=info["weight"], max_weight=info["max_weight"], **own)
@@ -822,7 +829,8 @@ def one_flight(args, career_round):
               f"circuit {aircraft.pattern:.0f}, approach {aircraft.approach:.0f} kt")
         hard, soft = objections(info, args)
         if not hard:
-            soft += preflight.look_over(sim, course=runway_course(sim, info) if small and info["on_ground"] else None)
+            soft += preflight.look_over(sim, course=runway_course(sim, info) if small and info["on_ground"] else None,
+                                        over=1.12 if args.career else 1.01)       # the cargo is the mission's choice: 11% too much to Rheine
         for text in hard + soft:
             print("cannot fly:" if text in hard or not args.force else "warning:", text)
         if hard or (soft and not args.force):
@@ -842,8 +850,8 @@ def one_flight(args, career_round):
             mission.cruise_alt = mission.cruise_alt or plan.cruise_alt
             if plan.career:
                 print("this is a Career flight: only Enter for ATC and the Mission Steps, and the altitudes of the game's route")
-                if jet and not mission.cruise_alt and 5000 <= plan.top <= 41000:
-                    mission.cruise_alt = plan.top
+                if (jet or info["engine_type"] == TURBOPROP) and not mission.cruise_alt and 5000 <= plan.top <= 41000:
+                    mission.cruise_alt = plan.top if jet else min(plan.top, 24500.0)
                 if not mission.waypoints:
                     mission.limits = plan.limits
             mission.waypoints = mission.waypoints or plan.points

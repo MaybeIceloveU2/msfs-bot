@@ -390,7 +390,7 @@ def test_pho_chau():
     paths = [(4, 3, 1), (4, 4, 3), (4, 5, 4), (4, 6, 5), (2, 1, 0), (2, 2, 1)]
     runway = (0.0, 0.0, 186.58, 1028.75, 28.57)
     ok = True
-    for turn, span, width in ((15.0, 11.7, 28.57), (5.3, 11.7, 28.57), (5.3, 15.9, 28.57), (12.0, 11.8, 24.7)):     # the last: Sado
+    for turn, span, width in ((15.0, 11.7, 28.57), (5.3, 11.7, 28.57), (5.3, 15.9, 28.57), (12.0, 11.8, 24.7), (5.3, 15.9, 21.5)):     # the last: Sado, Arezzo
         runway = (*runway[:4], width)
         g = taxi.Ground(LAT, LON, nodes, paths, [], [runway], [3])
         car, widest = Car(55.4, 180.0, 283.5, turn), 0.0
@@ -404,7 +404,7 @@ def test_pho_chau():
             widest = max(widest, abs(right) if far < 300 else 0.0, -far)
         far, right = taxi.along((car.x, car.y), runway)
         aside = (car.hdg - runway[2] + 180) % 360 - 180
-        good = t.result == taxi.ARRIVED[taxi.LINEUP] and far < 100 and abs(right) < 1.5 and abs(aside) < 3 and widest < (12.3 if width > 28.0 else 9.5)
+        good = t.result == taxi.ARRIVED[taxi.LINEUP] and far < 100 and abs(right) < 1.5 and abs(aside) < 3 and widest < (9.5 if 24.0 < width < 28.0 else 12.3)
         ok = ok and good
         print("ok  " if good else "FAIL", f"back along the runway, {width:.0f} m wide, {turn} degrees/m: {t.result}, {far:.0f} m along, {right:+.1f} m beside the middle, "
               f"{aside:+.1f} degrees, at most {widest:.1f} m from the middle on the way, {car.t:.0f} s")

@@ -72,7 +72,7 @@ def get_in(sim, new_reader, click, in_or_out, log=print, patience=90.0):
     return False
 
 
-def look_over(sim, log=print, course=None):
+def look_over(sim, log=print, course=None, over=1.01):
     """Says how the aircraft is, and returns what speaks against flying it. course: of the runway we take off from, degrees true."""
     v = one_look(sim, CHECKS)
     if not v:
@@ -82,8 +82,10 @@ def look_over(sim, log=print, course=None):
     bad = []
     if v["fuel"] < 0.008 * v["weight"]:
         bad.append(f"only {v['fuel']:.0f} kg of fuel")
-    if v["weight"] > 1.01 * v["most"] > 0:
+    if v["weight"] > over * v["most"] > 0:
         bad.append(f"{v['weight'] - v['most']:.0f} kg too heavy")
+    elif v["weight"] > 1.01 * v["most"] > 0:
+        log(f"  {v['weight'] - v['most']:.0f} kg too heavy; going all the same")
     if v["on_ground"] and v["folds"] and v["gear"] < 0.5:         # a fixed gear has no lever: it reads as up
         bad.append("the gear lever is up")
     if v["on_ground"] and v["door"] > 0.05:

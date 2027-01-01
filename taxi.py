@@ -293,8 +293,8 @@ def take_off_end(airport, ground, name=None, wind=(0.0, 0.0)):
 
 def turning_width(half):
     """How wide a runway must be to turn round on it. The Vision Jet and the Cessna 172 turn in a circle of 5 m radius
-    (measured: 12 degrees per metre at full rudder), a Caravan needs 11 m."""
-    return 24.0 if half < 6.5 else 28.0
+    (measured: 12 degrees per metre at full rudder), a Caravan needs 11 m: on a narrow strip its wheels run on the very edge."""
+    return 24.0 if half < 6.5 else 21.0
 
 
 def along(p, runway):
@@ -308,12 +308,13 @@ def back_to_the_start(p, before, runway, half):
     """From p, where a taxiway from `before` meets the middle of the runway: back along one side of it, a half
     circle at its start, and onto its middle pointing down it."""
     x, y, heading, length, width = runway
-    r, h, (start, _) = min(13.0, width / 2 - 4.0), math.radians(heading), along(p, runway)
+    lane = min(13.0, width / 2 - 4.0)
+    r, h, (start, _) = lane if half < 6.5 else max(lane, 11.0), math.radians(heading), along(p, runway)
     side, middle = 1 if along(before, runway)[1] > 0 else -1, r + 10.0
     at = lambda far, right: (x + (far - length / 2) * math.sin(h) + right * math.cos(h),
                              y + (far - length / 2) * math.cos(h) - right * math.sin(h))
     arc = [at(middle - r * math.sin(math.radians(a)), side * r * math.cos(math.radians(a))) for a in range(0, 181, 20)]
-    return [at(start, side * r)] + arc + [at(middle + d, 0.0) for d in (35.0, 60.0)]
+    return [at(start, side * lane)] + ([at(middle + 20.0, side * lane)] if lane < r and start > middle + 30.0 else []) + arc + [at(middle + d, 0.0) for d in (35.0, 60.0)]
 
 
 def way_out(ground, here, heading, span, runway, things=(), anywhere=True):

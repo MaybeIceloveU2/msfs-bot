@@ -174,7 +174,10 @@ def look_after(page, log=print):
     page.click(*manage)
     page.sleep(4.0)
     page.look()
-    _maintain(page, log)
+    if page.spot(MANAGE_FUEL) and not page.spot("m?aintenance|condition|insurance"):
+        log("maintenance: none to order, this is an employer's aircraft")
+    else:
+        _maintain(page, log)
     _fill_up(page, needed, log)
     page.key(VK_ESCAPE)
     page.sleep(3.0)

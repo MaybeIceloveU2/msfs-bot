@@ -161,6 +161,8 @@ class Cockpit:
         self.data = sim.subscribe(STATE)
         self.jet = info["engine_type"] == JET
         self.small = self.jet and info.get("max_weight", 1e9) < SMALL
+        # The PC-12 writes its own lever over the variable: it ran down 800 m of runway idling, and over the end of it.
+        self.by_axis = self.small or "PC-12" in info.get("title", "")
         self.autopilot = Autopilot(sim, own_window=self.jet and not self.small) if autopilot else None
         self.engines = max(1, int(info["engines"]))
         self.raw = {}
@@ -210,7 +212,7 @@ class Cockpit:
 
     def throttle(self, value, ground_idle=False):
         # Flight idle still pulls the Caravan along at 44 kt; on the ground the lever may go below it.
-        if self.small or self.jet and "ENGINE_THROTTLE_REVERSER_1" in self.sim.switches():     # these obey only their axis
+        if self.by_axis or self.jet and "ENGINE_THROTTLE_REVERSER_1" in self.sim.switches():     # these obey only their axis
             for n in range(1, self.engines + 1):
                 self._axis(n, value)
             return
@@ -298,7 +300,7 @@ class Cockpit:
             self.throttle(c.throttle, c.ground_idle)
         else:
             for n in range(1, self.engines + 1):
-                if self.small:
+                if self.by_axis:
                     self._axis(n, c.lever / 100.0)
                     continue
                 self._set(f"GENERAL ENG THROTTLE LEVER POSITION:{n}", "percent", c.lever, step=-1.0 if self.jet else 0.1)
@@ -385,7 +387,7 @@ class Cockpit:
             # Below flight idle a turboprop lever flattens the propeller into a brake. The game parks the
             # lever at flight idle (15% in the Caravan), so never go under that.
             lever = self.raw["throttle"]
-            self.idle = lever if on_ground and 1.0 < lever < 30.0 else 15.0
+            self.idle = 0.0 if "PC-12" in self.info["title"] else lever if on_ground and 1.0 < lever < 30.0 else 15.0
 
     def after_landing(self):
         """A jet leaving the runway: reversers and spoilers in, the automatic brake off."""
@@ -628,6 +630,7 @@ def arguments():
                    help="started in the air: go back to the runway of the last take-off and land")
     p.add_argument("--park", action="store_true", help="on the ground: no flight, only drive to parking")
     p.add_argument("--stay", action="store_true", help="stop on the runway after landing, do not drive to parking")
+    p.add_argument("--straight", type=float, default=0.0, metavar="FT", help="after take-off straight ahead up to this height above the field")
     p.add_argument("--safe-until", metavar="LAT,LON", help="--safe-alt no longer counts once we are past this point")
     p.add_argument("--safe-alt", type=float, default=0.0, metavar="FT", help="on the way, follow ATC down to this altitude, feet MSL")
     p.add_argument("--wait-to-land", action="store_true",
@@ -814,14 +817,18 @@ def one_flight(args, career_round):
         if info["engine_type"] == PISTON and info["weight"] < 1500 and info["vs1"] < 60:
             sim.enough_runway = 550.0       # a light Cessna is off the ground after some 250 m
             own["calm"] = 0.4               # and answers the elevator six times as fast as a Caravan
-        if info["engine_type"] == TURBOPROP and info["weight"] < 4500:
-            sim.enough_runway = 550.0       # a Caravan is 50 ft high after some 390 m, with little in it
+        if info["engine_type"] == TURBOPROP and info["weight"] < 5000:
+            sim.enough_runway = 650.0 if info["retractable"] else 550.0     # a Caravan is 50 ft high after some 390 m, with little in it
+        if "PC-12" in info["title"]:    # the game gives the stall speed of the full weight without flaps: 91 kt
+            own.update(vs1=min(info["vs1"], 78.0), rotate=args.rotate or 82.0, climb=args.climb or 130.0, approach=args.approach or 85.0, up=1800.0)
         if jet:
             small = info["max_weight"] < SMALL
             aircraft = (SmallJet if small else Jet)(weight=info["weight"], max_weight=info["max_weight"], **own)
             args.stay = not (small and args.career)     # the big one cannot taxi to a gate yet
         else:
             aircraft = Aircraft(turboprop=info["engine_type"] == TURBOPROP, **own)
+            if "PC-12" in info["title"]:
+                aircraft.cruise = 180.0         # far out; it slows down in time for the last turns
         chosen = args.pattern_height > 0
         args.pattern_height = args.pattern_height or (1000.0 if not jet else 1500.0 if small else 3000.0)
         args.aim = args.aim or (400.0 if jet and not small else 200.0)
@@ -840,7 +847,7 @@ def one_flight(args, career_round):
             return 1
         mission = Mission(near=args.near and (small or not jet), pattern_height=args.pattern_height, firm_circuit=chosen, any_length=args.force, aim=args.aim, right_pattern=args.right,
                           waypoints=args.waypoint, cruise_alt=args.cruise_alt, safe_alt=args.safe_alt,
-                          safe_until=args.safe_until or ())
+                          safe_until=args.safe_until or (), straight=args.straight)
         if args.mission:
             try:
                 plan, name, mission.destination = game_plan.load(sim, info["lat"], info["lon"], info["on_ground"])
@@ -851,7 +858,7 @@ def one_flight(args, career_round):
             if plan.career:
                 print("this is a Career flight: only Enter for ATC and the Mission Steps, and the altitudes of the game's route")
                 if (jet or info["engine_type"] == TURBOPROP) and not mission.cruise_alt and 5000 <= plan.top <= 41000:
-                    mission.cruise_alt = plan.top if jet else min(plan.top, 24500.0)
+                    mission.cruise_alt = plan.top if jet else min(plan.top, 30000.0 if info["retractable"] else 24500.0)
                 if not mission.waypoints:
                     mission.limits = plan.limits
             mission.waypoints = mission.waypoints or plan.points

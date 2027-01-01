@@ -2,7 +2,7 @@
 
 **Version 0.2** · Take-off, route, ATC, landing and taxi to parking, in plain Python over SimConnect.
 
-> Tested in the game on Windows 11 with four aircraft only: Cessna 172 (G1000), Cessna 208B, Boeing 737 Max 8 and Cirrus Vision Jet G2. For use in the game only, never for real flying.
+> Tested in the game on Windows 11 with five aircraft only: Cessna 172 (G1000), Cessna 208B, Boeing 737 Max 8, Cirrus Vision Jet G2 and, for a single flight, Pilatus PC-12 NGX. For use in the game only, never for real flying.
 > This project is not affiliated with Microsoft or Asobo Studio.
 
 The bot takes off, flies and lands by itself through SimConnect.
@@ -130,7 +130,7 @@ The lock ends when the bot ends. Use `--no-lock` if you do not want it: holding 
 - Before the flight: if the destination's runway is too short even without wind, it does not take off.
 - On the approach it keeps measuring the wind. If the runway is too short, it goes around and tries once more. After that it circles and does not land until ATC gives another runway or you take over with Ctrl+Alt+Q. **It does not look for another airport, and does not watch the fuel while circling.**
 - If the wind changes after the touchdown, all it can do is brake fully.
-- Cargo missions: one flown, with the Cessna 208B from Arezzo to a 497 m runway at Rheine (grade S). The bot does not choose cargo missions by itself; accept one in the game and start `python fly.py --career` on its page.
+- Cargo missions: two flown. Cessna 208B from Arezzo to a 497 m runway at Rheine (grade S); PC-12 from Tournon to Pajares de los Oteros (grade C: it crashed on the first take-off, and its final is not steady yet). The bot does not choose cargo missions by itself; accept one in the game and start `python fly.py --career` on its page.
 - The braking figures of the Cessna 208 and the 737 come from landings in the game. Those of piston aircraft are estimates.
 - `--force` skips this check.
 

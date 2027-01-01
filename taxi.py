@@ -294,7 +294,7 @@ def take_off_end(airport, ground, name=None, wind=(0.0, 0.0)):
 def turning_width(half):
     """How wide a runway must be to turn round on it. The Vision Jet and the Cessna 172 turn in a circle of 5 m radius
     (measured: 12 degrees per metre at full rudder), a Caravan needs 11 m: on a narrow strip its wheels run on the very edge."""
-    return 24.0 if half < 6.5 else 21.0
+    return 24.0 if half < 6.5 else 20.0
 
 
 def along(p, runway):
@@ -325,6 +325,9 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
     half = span / 2
     others = [r for r in ground.runways if math.dist(r[:2], runway[:2]) > 1.0]
     clear = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things)
+    # A car beside our tail is no hindrance when we drive away from it (at Tournon one stood 10 m behind the wing).
+    leaves = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0
+                                  and (t.x - a[0]) * (b[0] - a[0]) + (t.y - a[1]) * (b[1] - a[1]) > 0.0 for t in things)
     usable = lambda a, b: not any(crosses(a, b, r) for r in others) and clear(a, b)
     ways, goals = {}, {}
     nodes = list(ground.nodes)
@@ -368,7 +371,7 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
         for n in ways:
             q = nodes[n]
             far, way = math.dist(p, q), bearing(p, q)
-            if 5 < far < 80 and abs(wrap(way - course)) < 60 and clear(p, q):
+            if 5 < far < 80 and abs(wrap(way - course)) < 60 and (leaves if p == here else clear)(p, q):
                 heapq.heappush(queue, (cost + 1.5 * far + turn_cost(course, way), next(ticket), n, -1 - k, way))
     while queue:
         cost, _, n, before, way = heapq.heappop(queue)
@@ -679,7 +682,9 @@ class Taxi:
     def _room(self):
         """Metres along the way that are free of others, up to self.far."""
         for i in range(self.i, min(len(self.way), self.i + int(self.far)), 2):
-            if any(math.dist(self.way[i], (t.x, t.y)) < t.reach + self.half - 1.5 for t in self.things):
+            on = self.way[min(i + 3, len(self.way) - 1)]        # what the way leads away from is behind us
+            if any(math.dist(self.way[i], (t.x, t.y)) < t.reach + self.half - 1.5
+                   and math.dist(on, (t.x, t.y)) <= math.dist(self.way[i], (t.x, t.y)) for t in self.things):
                 return i - self.i
         return self.far
 
@@ -755,6 +760,8 @@ class Taxi:
                 self._push = clamp(self._push + 0.15 * (goal - v) * dt, -0.3, (1.5 if v < 0.5 else 0.9) if self.light else 0.5)
             if self.light and v > goal:     # what got it rolling is too much now
                 self._push = max(-0.3, self._push - 0.6 * dt)
+            if not self.big and v > goal + 1.0 and self._gain > -0.3:      # the PC-12 idles so hard that it missed the turn at 27 kt
+                self._push = max(-1.5, self._push - 0.8 * dt)
             push = gain - self.CREEP + self._push       # m/s^2 to add
         lever = clamp(27.0 * push, 0.0, self.TOP)
         self.out.lever += clamp(lever - self.out.lever, -30.0 * dt, 12.0 * dt)

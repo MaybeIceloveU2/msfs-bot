@@ -78,6 +78,7 @@ class Aircraft:
     calm: float = 1.0           # how much of the usual hand on the elevator to begin with; less if that shakes it
     brakes: float = 0.0         # how it slows down after the touchdown, m/s^2 ...
     drag: float = 0.0           # ... and that much more per (m/s of airspeed)^2
+    up: float = 900.0           # ft/min at most, climbing on the autopilot
 
     def __post_init__(self):
         # Turboprop: from five landings of the game's Caravan, whose flat propeller does much of it. Others: a guess.
@@ -96,6 +97,7 @@ class Aircraft:
 @dataclass
 class Mission:
     pattern_height: float = 1000.0      # ft above the field
+    straight: float = 0.0               # ft above the field before the first turn, where mountains stand beside the valley
     aim: float = 200.0                  # touchdown aim point, m ahead of the start position
     right_pattern: bool = False
     waypoints: list = field(default_factory=list)   # [(lat, lon)], flown before the landing
@@ -163,7 +165,7 @@ class Pilot:
         self._calm, self._stick, self._stroke, self._stir, self._turns = self.ac.calm, 0.0, 0.0, 0.0, 0.0
         self._int_pitch = self._int_roll = self._int_nose = 0.0
         if getattr(aircraft, "turboprop", False):
-            self.HIGHEST = 25000.0
+            self.HIGHEST = 30000.0
         self._alpha = 0.0
         self._thr_int = 0.5
         self._cap = 1.0
@@ -181,7 +183,7 @@ class Pilot:
         self._limits = {}           # {waypoint: (low, high)} ft
         self._stepping = False      # coming down by them
         self._ap_rest = 0.0         # no autopilot before this time
-        self._rate, self._rate_t = 900.0, 0.0       # ft/min the engine has been seen to hold
+        self._rate, self._rate_t = getattr(aircraft, "up", 900.0), 0.0       # ft/min the engine has been seen to hold
         self._past = None           # a point behind the runway that we fly over to measure it
         self._seen = {}             # ground under us while over the runway: {metres along it // 10: ft}
         self._uphill = 0.0          # how the runway climbs, ft per metre
@@ -254,8 +256,8 @@ class Pilot:
             return None
         # Climb no steeper than the engine can hold the climb speed; high up that is not much.
         over, dt = s.ias - self.ac.climb, clamp(s.t - self._rate_t, 0.0, 0.5)
-        self._rate, self._rate_t = clamp(self._rate + 3.0 * over * dt, 100.0, 900.0), s.t
-        up = clamp(self._rate + 60.0 * over, 0.0, 900.0)
+        self._rate, self._rate_t = clamp(self._rate + 3.0 * over * dt, 100.0, getattr(self.ac, "up", 900.0)), s.t
+        up = clamp(self._rate + 60.0 * over, 0.0, getattr(self.ac, "up", 900.0))
         return Target(self._heading_for(s, self._track), self._alt_goal, up, nav=self._by_gps(s))
 
     WIND_SETTLE = 20.0          # s
@@ -849,6 +851,11 @@ class Pilot:
                 self._enter("ROLLOUT", s)
                 self._rejected = True
                 return
+            if self.ac.turboprop and 0.0 < s.torque < 45.0 and s.t - self._phase_t > 12.0 and self.out.throttle > 0.9:
+                self.log(f"  takeoff rejected: full power asked, but the engine gives only {s.torque:.0f}%")
+                self._enter("ROLLOUT", s)
+                self._rejected = True
+                return
         else:
             self.out.rudder *= max(0.0, 1.0 - dt)
         if s.ias >= self.ac.rotate or not s.on_ground:
@@ -868,7 +875,7 @@ class Pilot:
         height = s.alt - self.alt0
         if height > 400 and s.ias > 1.25 * self.ac.vs1:
             self.out.flaps = 0
-        if height > 0.7 * self.m.pattern_height:
+        if height > max(0.7 * self.m.pattern_height, self.m.straight):
             if self.m.destination and not self._arriving:
                 self._begin_route(s)
             else:

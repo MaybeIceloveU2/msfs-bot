@@ -86,6 +86,7 @@ class Screen:
     def __init__(self, reader, click, key, sleep=time.sleep):
         self.reader, self.click, self.key, self.sleep = reader, click, key, sleep
         self.lines, self.size = [], (1920, 1080)
+        self.weighed = None     # kg of the aircraft without its fuel, and the most it may weigh: once read
 
     def look(self, patience=20.0):
         """Read the page as it is now, not as it was before the last press."""
@@ -136,6 +137,7 @@ def _below_the_name(page):
 
 def look_after(page, log=print):
     """On the page of a mission we have accepted: maintenance, fuel, and then "Fly". False if that page is not shown."""
+    page.weighed = None
     for n in range(6):
         page.look()
         manage = page.spot("m?anage aircraft") or (n > 1 and _below_the_name(page))
@@ -214,7 +216,15 @@ def _fill(page, needed, log):
 
     def tank():
         fuel, mass = (kilos(page.between(left, right, 0.5, 0.7), "(?:kg|k|g)?") for left, right in ((0.15, 0.4), (0.6, 0.8)))
-        return fuel + mass if len(fuel) == len(mass) == 2 and fuel[0] <= fuel[1] and mass[0] <= mass[1] else None
+        if len(fuel) != 2 or fuel[0] > fuel[1]:
+            return None
+        if len(mass) == 2 and mass[0] <= mass[1]:
+            page.weighed = mass[0] - fuel[0], mass[1]
+        elif page.weighed:          # the fuel was in, but its mass could not be read: the bot went by the old figure, and gave up
+            mass = [page.weighed[0] + fuel[0], page.weighed[1]]
+        else:
+            return None
+        return fuel + mass
 
     def patiently():
         """The picture behind the figures moves, so what cannot be read now may be readable soon."""
@@ -247,7 +257,12 @@ def _fill(page, needed, log):
                 break
         if page.press("refuel", 0.8) and not page.press("pay"):
             raise Trouble("the fuel could not be paid")
-        now = tank() or now
+        for _ in range(5):          # until the page shows it
+            now = tank() or now
+            if now[0] >= needed:
+                break
+            page.sleep(1.5)
+            page.look()
     log(f"fuel: {now[0]} of {full} kg, the mission needs {needed}")
     if now[0] < needed:
         raise TooLittle(f"only {now[0]} kg of fuel for a mission that needs {needed}")

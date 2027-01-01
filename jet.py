@@ -316,6 +316,16 @@ class SmallJetPilot(JetPilot):
         if self._pushes_itself(s, dt):
             self._thr_int = kept        # that is not our power: do not learn from it
 
+    def _flaps(self, s, target):
+        """Too fast on the final with the engine at idle: the flaps as a brake. Waiting for the speed to fall first, it kept
+        115 kt down the whole glide path of Kobe without any flaps, and had to go around."""
+        super()._flaps(s, target)
+        if self.phase == "FINAL" and s.flaps == self.out.flaps < self.ac.land_flaps and self.out.throttle < 0.05 and s.ias > target + 8.0:
+            following = next(i for i, _ in self.ac.steps if i > s.flaps)
+            # 134 and 154 kt; the Vision Jet is made for 150 and 190.
+            if s.ias < self.ac.clean + (10.0 if following == self.ac.land_flaps else 30.0) and target < self.ac.lowest(s.flaps):     # else they come in again
+                self.out.flaps = following
+
     ROOM = 11.0                 # kt to stay above the speed at which the aircraft takes the engine
     _pushed = 0.0
 

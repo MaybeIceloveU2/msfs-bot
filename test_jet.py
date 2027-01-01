@@ -537,6 +537,33 @@ def small_from_high():
             f"at most {fastest:.0f} kt below 1000 ft, after {plane.t:.0f} s", log)
 
 
+def small_fast_final():
+    """Kobe on 2027-01-01: the skip put us 20 km before the runway, high, fast and nearly in line with it."""
+    there = atc.Runway(33.93555, -118.42209, 82.961, 300.0, 3600.0, 60.0)
+    a = math.radians(82.961)
+    lat, lon = there.lat + (-19000.0 * math.cos(a) + 400.0 * math.sin(a)) / 111132, there.lon + (-19000.0 * math.sin(a) - 400.0 * math.cos(a)) / 92200
+    plane, log = SmallJetPlane(lat=lat, lon=lon, hdg=83.0, airborne=(4740.0, 175.0)), []
+    plane.DRAG = 0.0145
+    pilot = SmallJetPilot(SmallJet(**GAME_VISION), Mission(pattern_height=2000.0, cruise_alt=4700.0, destination=there, land=True), log=log.append)
+    pilot.take_over(0.5)
+    controls, step, fast, limit = pilot.update(plane.state()), 0, None, 0.0
+    while plane.t < 3000 and not pilot.result and not (plane.ground and pilot.phase in ("CIRCUIT", "FINAL")):
+        before = controls.flaps
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2 == 0:
+            s = plane.state()
+            controls = pilot.update(s)
+            limit = max(limit, s.ias if controls.flaps > before else 0.0)
+            if fast is None and pilot.phase == "FINAL" and s.agl < 700.0:
+                fast = s.ias
+    vs, x, y = getattr(pilot, "touchdown", (-9999.0, -9999.0, 0.0))
+    ok = (pilot.result == "landed and stopped" and vs > -350 and 50 < x < 950 and abs(y) < 8 and not pilot.go_arounds and fast and fast < 100
+          and limit < 155)
+    return ("small jet, fast onto the final", ok, f"touchdown {vs:.0f} ft/min, {x:.0f} m along, {pilot.go_arounds} go-arounds, {fast or 0:.0f} kt at 700 ft, "
+            f"flaps never moved out above {limit:.0f} kt, after {plane.t:.0f} s", log)
+
+
 class MountainPlane(SmallJetPlane):
     """Changnyeong on 2026-12-31: foothills of 1100 ft east of the field, a mountain of 2480 ft as steep as a roof behind them."""
     LAT, LON, COURSE = 35.42926, 128.6, 11.0
@@ -680,7 +707,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             whole = [] if names else [pool.submit(in_the_cockpit, a) for a in (False, True)]
             whole += [] if names else [pool.submit(on_the_hill, *a) for a in ((True,), (False,), (True, True))]
-            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
+            whole += [] if names else [pool.submit(from_high), pool.submit(small_from_high), pool.submit(small_fast_final), pool.submit(in_the_hills), pool.submit(hills_behind), pool.submit(hills_behind, 2700.0), pool.submit(waiting), pool.submit(by_the_route)]
             whole += [] if names else [pool.submit(small, n) for n in SMALL_CASES] + [pool.submit(in_the_small_cockpit, *a) for a in ((False,), (True,), (False, True))]
             results = list(pool.map(fly, names or CASES)) + [w.result() for w in whole]
     for name, ok, text, log in results:

@@ -565,7 +565,8 @@ def next_mission(page, airport, aircraft="vision jet", log=print):
                 page.sleep(2.0)
                 page.look()
             if not ready:
-                raise Trouble("the accepted mission does not show our aircraft")
+                there = "; ".join(l["text"] for l in page.between(0.75, 1.0))       # twice at Shenyang, after a paid move
+                raise Trouble(f"the accepted mission does not show our aircraft, but: {there}")
             return True
         log(f"not {title}: {why}")
         refused.add(title)

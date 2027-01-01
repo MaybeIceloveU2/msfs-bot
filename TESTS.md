@@ -85,6 +85,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | ZBNY - ZBHH | Career | -88 ft/min, 0.2 m off | PASS | **Mission completed**. 52 kt of wind at the height of the descent, and 27 minutes from the skip to the stop |
 | 01-01 | Vision Jet | ZBHH - ZBBB | Career | -105 ft/min, 8.9 m off | PASS | **Mission completed**. Rolled 11 degrees to either side between 120 and 40 ft, and came down 9 m beside the centreline |
 | 01-01 | Vision Jet | ZSWH - ZBTJ | Career | -79 ft/min, 0.0 m off | PASS | **Mission completed**. The game had crashed while the aircraft was being moved there. The bot orders the check-up itself since this flight: it found 21 worn parts, which were maintained before take-off. 9 minutes on final at 95 kt |
+| 01-01 | Vision Jet | ZHEE - ZSYN | Career | -97 ft/min, 0.0 m off | PASS | **Mission completed**. 18 minutes from the choice to the pay |
 
 ## 3. Career features
 

@@ -203,6 +203,7 @@ class Radio:
         self.ground = []            # MHz of the ground stations here, to ask in turn
         self.steps = None           # steps.Steps, to do what the "Mission Steps" panel asks for
         self.ifr = False            # ATC hands us from station to station
+        self.runways = {}           # of the destination, by name
         self.career = False         # the game's Career tunes and speaks for us: all it wants is Enter
         self._offered = None        # (a station to tune, since when the menu offers it)
         self.named_ground = None    # MHz, where ATC sent us after the landing
@@ -217,7 +218,9 @@ class Radio:
 
     def may_take_off(self):
         v = self.poll()
-        return not self.hold and (not v or not v["towered"] or bool(v["cleared_takeoff"]))
+        # Down already in a Career mission that still has us arriving, and off once more: nobody will clear that take-off.
+        arriving = self.career and self.steps and self.steps.phase in ("Descent", "Approach", "Landing")
+        return not self.hold and (not v or not v["towered"] or bool(v["cleared_takeoff"] or arriving))
 
     def step(self, pilot, now):
         """Call often. Reads the variables and the screen, answers, and passes instructions to the pilot."""
@@ -270,6 +273,8 @@ class Radio:
                 pilot.allow_descent()
             if self.career and self.steps.land:
                 pilot.allow_landing()
+            if self.career and self.steps.runway in self.runways and pilot.phase == "CIRCUIT":     # not in the last minute
+                pilot.assign_runway(self.runways[self.steps.runway], self.steps.runway)
         names, window = names_for(v), radio_window(lines)
         if window:
             texts, menu = window
@@ -303,6 +308,8 @@ class Radio:
                 self.log(f"  we said: {text}")
                 continue
             self.log(f"  ATC: {text}")
+            if self.career and self.steps:
+                self.steps.asked_again(text, now)
             named = GROUND_ON.search(text)
             if named:
                 self.named_ground = float(named[1].replace(",", "."))

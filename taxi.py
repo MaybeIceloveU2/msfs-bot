@@ -246,7 +246,7 @@ def plan_behind(ground, lat, lon, heading, span, things=(), only=None):
     """Like plan(), from a runway whose exits are all behind us: first turn round on it. Raises NoWay."""
     here, half = ground.xy(lat, lon), span / 2
     runway = next((r for r in ground.runways if in_strip(here, r, 5.0)), None)
-    if not runway or is_big(half) or runway[4] < 27.0:
+    if not runway or is_big(half) or runway[4] < 24.0:
         raise NoWay("no room to turn round here")
     if abs(wrap(runway[2] - heading)) > 90:
         runway = (*runway[:2], (runway[2] + 180.0) % 360, *runway[3:])

@@ -15,12 +15,18 @@ TELL = re.compile(r"\bp?ress\b.*\b(inform|tell|announce|notify|intercom|passenge
 # The same for ATC: "Press [Enter] to request take-off clearance", "... to contact Los Angeles Tower".
 ANSWER = re.compile(r"\bp?ress\b.*\b(request|contact|call|report|reply|respond|acknowledge|read ?back|confirm|answer|accept|ATC|tower|"
                     r"controller|clearance|instructions?|radio)\b", re.I)
+# In front of a bright sky "Press" and its key are not read at all. On the way to Wakefield that left "to acknowledge handoff and
+# contact new center via radio", and ATC asked four times in vain.
+BARE = re.compile(r"\W*(?:\S{1,3}\W+)?to (?:acknowledge|request|contact|accept|answer|inform|notify|tell|announce|confirm|read ?back)\b", re.I)
+# ATC has had no answer.
+AGAIN = re.compile(r"\b(?:please acknowledge|acknowledge (?:my )?last transmission|did you hear)\b", re.I)
 # Steps for another key, which must never get Enter.
 OTHER_KEY = re.compile(r"\b(ctrl|control|alt|shift|tab|gears?|(?:parking )?brakes?|flaps?|engines?|lights?|doors?|camera|retract|release|skip)\b", re.I)
 
 # Steps that send us down. "Hold ALT + N to skip to descent" is always there and is none of them.
 DOWN = re.compile(r"\W*(descend|start (?:the|your) descent|begin (?:the|your) descent|land|approach)\b", re.I)
 LAND = re.compile(r"\W*land\b", re.I)
+ON = re.compile(r"\W*land on (?:the )?runway\s*(\d{1,2})\s*([LRC]?)\b", re.I)
 PHASE = re.compile(r"\W*(Preflight|Taxi|Take-?off|Climb|Cruise|Descent|Approach|Landing|Shutdown)\W*")
 CLIMB = re.compile(r"\W*(?:climb to|reach)\s*(\d{1,5}(?:[.,]\d)?)\s*(k)?m\b", re.I)       # "Climb to 4550m", "Reach 8km"
 SKIP = re.compile(r"skipto(taxi|takeoff|descent|shutdown)")
@@ -29,7 +35,7 @@ SHUTDOWN = re.compile(r"complete\s*shut\s*down", re.I)
 
 def for_enter(text):
     """Does this step want Enter pressed?"""
-    return bool(TELL.search(text) or ANSWER.search(text)) and not OTHER_KEY.search(text)
+    return bool(TELL.search(text) or ANSWER.search(text) or BARE.match(text)) and not OTHER_KEY.search(text)
 
 
 def headless(lines):
@@ -81,6 +87,7 @@ class Steps:
         self.pressed = -99.0    # when we last pressed Enter for one
         self._down = self._land = 0             # readings in a row that send us down, that have us land
         self.phase = ""                         # the panel's heading
+        self._runway = (None, 0)                # the runway it wants us to land on, and for how many readings in a row
         self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
         self.landed = False     # "Taxi" comes twice in a mission
         self._climb = (0.0, 0)  # ft the mission wants us to climb to, and for how many readings
@@ -105,6 +112,11 @@ class Steps:
         return self._land > 1
 
     @property
+    def runway(self):
+        """"20" or "07L" if the open steps name the runway to land on, else None."""
+        return self._runway[0] if self._runway[1] > 1 else None
+
+    @property
     def climb(self):
         """The altitude in feet that the open steps want us to climb to, or 0."""
         return self._climb[0] if self._climb[1] > 1 else 0.0
@@ -122,6 +134,12 @@ class Steps:
     def waiting(self, now, patience=90.0):
         """Something is still to be said or heard first. Not for ever."""
         return self._open and now - self._open_since < patience
+
+    def asked_again(self, text, now):
+        """ATC said this. When it has waited for us in vain, the step was there and could not be read: press Enter for it."""
+        if AGAIN.search(text) and now - self.pressed > self.AGAIN and self.press():
+            self.pressed = now
+            self.log("  bot: pressed Enter, as ATC is waiting for an answer")
 
     def stuck(self, now):
         """Enter was pressed as often as makes sense, and the step is still open."""
@@ -145,6 +163,8 @@ class Steps:
         still = [text for text, done in rows if not done]
         self._down = self._down + 1 if any(DOWN.match(text) for text in still) else 0
         self._land = self._land + 1 if any(LAND.match(text) for text in still) else 0
+        on = next((f"{int(m[1]):02d}{m[2].upper()}" for text in still if (m := ON.match(text)) and 1 <= int(m[1]) <= 36), None)
+        self._runway = (on, self._runway[1] + 1 if on == self._runway[0] else 1)
         high = next((float(m[1].replace(",", ".")) * (1000.0 if m[2] else 1.0) / 0.3048 for text in still if (m := CLIMB.match(text))), 0.0)
         self._climb = (high, self._climb[1] + 1 if high == self._climb[0] else 1)
         self._off = self._off + 1 if any(SHUTDOWN.search(text) for text in still) else 0

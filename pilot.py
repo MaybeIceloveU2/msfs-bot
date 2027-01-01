@@ -116,8 +116,14 @@ class Mission:
     wait_for_atc: bool = False          # stay at the cruising altitude until ATC lets us come down
     wait_to_land: bool = False          # over the airport first, then circle there until ATC clears us to land
     near: bool = False                  # a small circuit: come down on the downwind leg, turn to a short final
+    short: bool = False                 # at the destination: tighter turns and a shorter final than usual, from the same height
     gps: bool = False                   # the GPS has this route: let the autopilot fly it by NAV
     survey: bool = False                # the height of the destination's runway is in doubt: fly over it and measure first
+
+    @property
+    def arrive_at(self):
+        """Feet above the destination to arrive at: 2,000, for the hills, unless a lower circuit was asked for."""
+        return self.pattern_height if self.firm_circuit and self.short else max(self.pattern_height, 2000.0)
 
 
 class Pilot:
@@ -373,7 +379,7 @@ class Pilot:
 
     def _waits_high(self, s):
         """Too high to land, because ATC did not let us come down or did so late: circle, do not turn in."""
-        return self.m.wait_for_atc and self._arriving and s.alt > self.alt0 + max(self.m.pattern_height, 2000.0) + 300.0
+        return self.m.wait_for_atc and self._arriving and s.alt > self.alt0 + self.m.arrive_at + 300.0
 
     def assign_altitude(self, alt):
         s = self._last
@@ -465,7 +471,7 @@ class Pilot:
         """Downwind offset, turn radius, and where to turn base for a final long enough to settle on."""
         side = 1.0 if self.m.right_pattern else -1.0
         low = self._low()
-        near = low < self.pattern_alt
+        near = low < self.pattern_alt or self.m.short and bool(self.m.destination)
         speed = self.ac.pattern * KT + (5.0 if near else 10.0)
         radius = speed ** 2 / (G * math.tan(math.radians(25 if near else 20)))
         off = side * (max(1400.0, 2.4 * radius) if near else max(1852.0, 3.2 * radius))
@@ -483,13 +489,13 @@ class Pilot:
         return legs + [((base_x, off), (base_x, 0.0), low)]
 
     def _cruise(self):
-        return self.m.cruise_alt or self.m.destination.alt + max(self.m.pattern_height, 2000.0)
+        return self.m.cruise_alt or self.m.destination.alt + self.m.arrive_at
 
     def _come_down(self, s):
         """Leave a high cruising altitude in time to be at circuit height before the last turn."""
         if self.m.wait_for_atc and not self._may_descend:
             return
-        low = self.alt0 + max(self.m.pattern_height, 2000.0)
+        low = self.alt0 + self.m.arrive_at
         if self._limits and self._step_down(s, low):
             return
         if self._descended or not self._arriving or self.go_arounds or self.pattern_alt < low + 300.0:

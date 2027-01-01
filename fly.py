@@ -498,7 +498,9 @@ class Cockpit:
     def _axis(self, n, throttle):
         now, name = time.monotonic(), f"THROTTLE{n}_AXIS_SET_EX1"
         old, when = self._sent.get(name, (None, 0.0))
-        if old is None or abs(throttle - old) > 0.002 or now - when > 0.5:
+        # At Wakefield a lever on the desk pushed the power to 99% on final, between two of ours: 111 kt over the runway.
+        slipped = self.by_axis and abs(self.raw["throttle"] - 100.0 * throttle) > 20.0 and now - when > 0.1
+        if old is None or abs(throttle - old) > 0.002 or slipped or now - when > 0.5:
             self.sim.event(name, int(-16383 + 32766 * throttle))
             self._sent[name] = (throttle, now)
 
@@ -827,7 +829,7 @@ def one_flight(args, career_round):
             sim.enough_runway = 650.0 if info["retractable"] else 550.0     # a Caravan is 50 ft high after some 390 m, with little in it
         if "PC-12" in info["title"]:    # the game gives the stall speed of the full weight without flaps: 91 kt
             own.update(vs0=58.0, vs1=min(info["vs1"], 78.0), rotate=args.rotate or 82.0, climb=args.climb or 130.0, approach=args.approach or 78.0,
-                       up=1800.0, reverse=True, brakes=1.1, drag=1e-3,        # slowed by 1.1 m/s^2 at Pajares with 60% of the brakes
+                       up=2600.0, reverse=True, brakes=1.1, drag=1e-3,        # slowed by 1.1 m/s^2 at Pajares with 60% of the brakes
                        pitch_gain=2.5 * args.pitch_gain)     # its elevator is weak: with the usual hand the sink rate swung by 400 ft/min
         if jet:
             small = info["max_weight"] < SMALL
@@ -871,6 +873,8 @@ def one_flight(args, career_round):
                     mission.cruise_alt = plan.top if jet else min(plan.top, 30000.0 if info["retractable"] else 24500.0)
                 if not mission.waypoints:
                     mission.limits = plan.limits
+                # Far out on a wide circuit the game lost track of us at Wakefield: the tower's turn came only at the touchdown.
+                mission.short = (small or not jet) and career_round.skipped
             mission.waypoints = mission.waypoints or plan.points
             mission.land, mission.ifr, mission.survey = True, plan.ifr, plan.survey
             mission.wait_for_atc, mission.wait_to_land = args.wait_for_atc, args.wait_to_land
@@ -909,6 +913,7 @@ def one_flight(args, career_round):
         radio.career = plan.career if args.mission else game_plan.is_career(sim.saved_state())
         if args.mission:
             radio.ifr = plan.ifr
+            radio.runways = plan.ends
             mhz = sim.tower(plan.destination)
             radio.tower = mhz and (mhz, mission.destination.lat, mission.destination.lon)
             radio.other_towers = sim.stations(plan.destination, 6)[1:]
@@ -1361,7 +1366,7 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
     else:       # take over the power where it is
         if career_round and career_round.skipped and pilot.m.cruise_alt:      # from here on only down
             # ... but not below the circuit: at Stara Ves the skip ended 1,700 ft over the field, lower than the hills around it.
-            circuit = pilot.m.destination.alt + max(pilot.m.pattern_height, 2000.0) if pilot.m.destination else 0.0
+            circuit = pilot.m.destination.alt + pilot.m.arrive_at if pilot.m.destination else 0.0
             pilot.m.cruise_alt = min(pilot.m.cruise_alt, max(circuit, 100.0 * round(state.alt / 100.0)))
         pilot.take_over(cockpit.power())
     os.makedirs("logs", exist_ok=True)

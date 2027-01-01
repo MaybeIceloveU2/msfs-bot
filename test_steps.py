@@ -46,6 +46,17 @@ for text in ("Press E] to request take-off clearance", "Press to contact Los Ang
 for text in ("Press CTRL + o release parking brakes", "Press C@] to retract gears", "Hold + C] to skip to descent", "Press to call for engine start",
              "Fly to KLAX", "Contact tower", "Press ALT + C to contact ATC"):
     assert flight([[TITLE, PHASE, line(text, 153)]] * 30)[0] == 0, text
+# "Press" and its key unread in front of a bright sky, on the way to Wakefield. The same step had been there before, and was ticked.
+handoff = lambda *words: [TITLE, line("Climb", 112, 1526)] + [line(w, 146 + 28 * n) for n, w in enumerate(words)] + [line("Climb to 8km", 215)]
+both = handoff("to acknowledge handoff", "and contact new center via radio")
+assert flight([both] * 3 + [handoff()] * 200 + [both] * 3)[0] == 2
+assert flight([[TITLE, PHASE, line("to skip to descent", 153)]] * 30)[0] == flight([[TITLE, PHASE, line("to retract gears", 153)]] * 30)[0] == 0
+pressed = []
+steps = Steps(lambda: pressed.append(1) or True, lambda *_: None)
+for now, text in ((10, "MIAMI Pilatus 712 contact Jacksonville Center on 134.0. Good day."), (20, "MIAMI Pilatus 712, please acknowledge."),
+                  (25, "MIAMI Pilatus 712, did you hear my last transmission?"), (50, "MIAMI Pilatus 712, please acknowledge.")):
+    steps.asked_again(text, now)
+assert len(pressed) == 2, pressed
 other = ("Press to inform passengers", "about the descent via intercom")
 assert flight([shown(False)] * 3 + [shown(True)] * 3 + [shown(False, other)] * 3 + [shown(True, other)] * 9)[0] == 2
 a, b = [TITLE, PHASE, line("Climb to 9km", 153)], [TITLE, PHASE, line("Climbt09km", 153)]
@@ -88,6 +99,26 @@ def sent_down(text, times=3, green=False, career=True):
 assert sent_down("Descend to 600m") == {"down"} and sent_down("Land on runway 34R") == {"down", "land"}
 assert not sent_down("Fly to CAMEL") and not sent_down("Descend to 600m", times=1) and not sent_down("Descend to 600m", green=True)
 assert not sent_down("Descend to 600m", career=False)
+
+# The step names the runway to land on, and the pilot is told; one reading is not enough.
+def sent_to(text, times=3, phase="CIRCUIT"):
+    told = []
+    radio = Radio(Sim(), Reader(), lambda: True)
+    radio.career, radio.runways, radio.steps = True, {"20": "south", "02": "north"}, Steps(lambda: True, lambda *_: None)
+    pilot = type("P", (), dict(phase=phase, allow_descent=lambda _: None, allow_landing=lambda _: None, assign_runway=lambda _, r, name: told.append((r, name))))()
+    for n in range(times):
+        radio.reader.latest = (n, [TITLE, line("Landing", 112, 1526), line(text, 153)], (1920, 1080))
+        radio._read_screen(pilot, 5.0 + n, dict(towered=0, cleared_takeoff=0, callsign="RAW5810"))
+    return set(told)
+assert sent_to("Land on runway 20") == {("south", "20")} and sent_to("Land on runway 2") == {("north", "02")}
+assert not sent_to("Land on runway 20", times=1) and not sent_to("Land on runway") and not sent_to("Land on runway 31") and not sent_to("Land on runway 20", phase="FINAL")
+
+# Landed, but the mission still has us arriving: off again without a clearance. Not before the first take-off.
+for phase, goes in (("Approach", True), ("Taxi", False)):
+    radio = Radio(Sim(), Reader(), lambda: True)
+    radio.career, radio.steps, radio.poll = True, Steps(lambda: True, lambda *_: None), lambda: dict(towered=1, cleared_takeoff=0)
+    radio.steps.phase = phase
+    assert radio.may_take_off() is goes
 
 # A bright sky behind the title leaves only "Mi i" of it, or nothing.
 for title, offer in (("Mi i", "Hold +@to skip to Taxi"), ("nn", "Hold ALT + N toskiptoTaxi"), ("Mission", "nn")):

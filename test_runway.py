@@ -50,12 +50,41 @@ CASES = {
     "Caravan, short strip, tailwind": ("prop", 497, tail(5), {}, "circles"),
     "PC-12, calm": ("pc12", 1100, NO_WIND, {}, "lands"),
     "PC-12, short strip behind a ridge": ("pc12", 546, NO_WIND, {"glide": 4.5}, "lands"),
+    "PC-12, after a skip": ("skip", 1300, NO_WIND, {}, "lands"),
+    "PC-12, after a skip, the game wants the other end": ("skip", 1300, NO_WIND, {"asked": 250.0}, "lands"),
     "Caravan, headwind": ("prop", 1000, wind(70, 12), {}, "lands"),
 }
 
 
+def skipped(name, length, blowing, asked=None, short=True):
+    """The Career's skip leaves us 3 km from the field, fast. A short way from there, or the game loses track of us."""
+    log, there = [], runway(length)
+    plane = Plane(**{**GAME_PC12, "lat": LAT + 0.01, "lon": LON - 0.025, "hdg": 190.0, "field": FIELD, "wind": blowing}, airborne=(2000.0, 200.0))
+    pilot = Pilot(Aircraft(58, 78, climb=130, approach=78, flap_notches=3, turboprop=True, pitch_gain=2.5, reverse=True, brakes=1.1, drag=1e-3),
+                  Mission(destination=there, land=True, cruise_alt=FIELD + 2000.0, short=short), log=log.append)
+    pilot.ac.cruise = 180.0
+    pilot.take_over(0.5)
+    controls, step, far = pilot.update(plane.state()), 0, 0.0
+    while plane.t < 1500 and not pilot.result:
+        plane.step(controls, 1 / 60)
+        controls.trim, step = 0, step + 1
+        if step % 2:
+            continue
+        if asked and step == 3600:
+            pilot.assign_runway(runway(length, asked), "25")
+        controls = pilot.update(plane.state())
+        far = max(far, math.hypot(*pilot._to_xy(plane.lat, plane.lon)))
+        if plane.ground and pilot.phase not in ("ROLLOUT", "FLARE"):
+            return name, False, f"on the ground in {pilot.phase}", log
+    good = pilot.result == "landed and stopped" and not pilot.go_arounds and abs(pilot.course - (asked or 70.0)) < 1 and plane.max_bank < 36
+    return name, good and plane.t < (720 if asked else 600), \
+        f"{pilot.result} after {plane.t / 60:.1f} min, never more than {far / 1000:.1f} km away, bank {plane.max_bank:.0f}", log
+
+
 def fly(name, verbose=False):
     kind, length, blowing, extra, wanted = CASES[name]
+    if kind == "skip":
+        return skipped(name, length, blowing, **extra)
     jet, log = kind == "jet", []
     a = math.radians(250.0)
     where = dict(lat=LAT + 12000 * math.cos(a) / 111132.0, lon=LON + 12000 * math.sin(a) / 108000.0, hdg=250.0, field=FIELD, wind=blowing)

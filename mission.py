@@ -29,6 +29,7 @@ class Plan:
     top: float = 0.0                # ft, the highest the game's own route goes; 0 = not known
     limits: list = field(default_factory=list)      # [(low, high)] ft the route allows at each of the points, 0 = any
     survey: bool = False            # the heights the game gives for the destination contradict each other
+    ends: dict = field(default_factory=dict)        # {"20": Runway} of the destination
 
 
 def newest_plan():
@@ -188,6 +189,11 @@ def load(sim, lat, lon, on_ground, path=None):
     if airport is None:
         raise NoPlan(f"the game does not know the airport {plan.destination}")
     name, runway = runway_at(airport, plan.runway, plan.points[-1] if plan.points else (start["lat"], start["lon"]))
+    plan.ends = {}
+    for r in airport["runways"]:
+        for end in r["ends"]:
+            called, there = runway_at(airport, end, (lat, lon))
+            plan.ends[called] = there
     plan.survey = any(doubtful(airport, r) for r in airport["runways"]
                       if distance(r["lat"], r["lon"], runway.lat, runway.lon) < 0.6 * r["length"])
     state = sim.saved_state()

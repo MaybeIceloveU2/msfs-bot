@@ -314,6 +314,8 @@ def to_the_runway(sim, reader, click, key, skip, log=print, patience=300.0):
         found = panel(lines)
         if not found:
             continue
+        if phase is None:
+            end = now + patience        # the game is there now; loading it may have taken most of the time
         if found[0] != phase:
             phase, began, plain = found[0], now, 0
         if steps.skip in ("taxi", "takeoff"):

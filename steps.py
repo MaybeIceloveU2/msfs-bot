@@ -34,13 +34,14 @@ def for_enter(text):
 
 def headless(lines):
     """The panel's title when a bright sky behind it leaves only "Mi i" of it, or nothing: the phase just below it is
-    readable then. Believed only with a rest of the title above it or an offer to skip below it."""
+    readable then. Believed only with a rest of the title above it, or an offer to skip or a cover to take off below it."""
     for phase in lines:
         if PHASE.fullmatch(phase["text"]) and not phase.get("radio"):
             size = max(phase["h"], 8)
             near = [l for l in lines if l is not phase and abs(l["x"] - phase["x"]) < 6 * size]
             if any(0 < phase["y"] - l["y"] < 3 * size and re.match(r"\W*(?:[O@©]\s+)?Mi", l["text"]) for l in near) \
-                    or any(0 < l["y"] - phase["y"] < 25 * size and re.search(r"skip\s*to", l["text"], re.I) for l in near):
+                    or any(0 < l["y"] - phase["y"] < 25 * size and re.search(r"skip\s*to" + r"|\bR?emove\b.*\b(chocks|cover)" * ("flight" in phase["text"]), l["text"], re.I)
+                           for l in near):
                 return dict(phase, text="Mission Steps", y=phase["y"] - 2 * size)
     return None
 
@@ -151,6 +152,8 @@ class Steps:
         offer = offer and offer[1]
         if not offer and any(re.match(r"\W*hold\s*alt\b", text, re.I) for text, _ in rows):     # white on blue; often no more than that is read
             offer = {"preflight": "taxi", "taxi": "shutdown" if self.landed else "takeoff", "climb": "descent", "cruise": "descent"}.get(phase.strip().lower())
+        if not offer and re.fullmatch(r"\W*preflight\W*", phase, re.I) and any(re.search(r"\bR?emove\b.*\b(chocks|cover)", text) for text in still):
+            offer = "taxi"          # always offered there, but in front of a bright sky not even "Hold" is read
         self._skip = (offer, self._skip[1] + 1 if offer == self._skip[0] else 1)
         waits = any(for_enter(text) or re.match(r"\W*wait\b", text, re.I) for text in still)
         if waits and not self._open:

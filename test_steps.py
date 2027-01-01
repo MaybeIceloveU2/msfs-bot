@@ -94,4 +94,11 @@ for title, offer in (("Mi i", "Hold +@to skip to Taxi"), ("nn", "Hold ALT + N to
     got = panel([line(title, 78, 1558), line("Preflight", 112, 1527), line("Remove chocks", 154), line(offer, 298, 1527)])
     assert got and got[0] == "Preflight" and got[1][0] == ("Remove chocks", False), (title, got)
 assert not panel([line("Takeoff", 500, 700), line("Remove chocks", 540, 700)])
+# Or neither the title nor the offer, as at Daegu: only the phase and the covers to take off.
+bare = [line("Preflight", 58, 1557), line("emove chocks", 103, 1607), line("Remove engine cover", 150, 1597), line("Remove pitot cover", 200, 1597)]
+steps = Steps(lambda: 1 / 0, lambda *_: None)
+for n in range(3):
+    steps.step(bare, 0.8 * n)
+assert steps.skip == "taxi" and not steps.waiting(3.0)
+assert not panel([line("Climb", 58, 1557), line("Fly to CAMEL", 103, 1607)])
 print("mission steps: all passed")

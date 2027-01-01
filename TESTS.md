@@ -83,6 +83,7 @@ Run with `python test_<name>.py`. All eleven were run together on 2026-12-31 and
 | 01-01 | Vision Jet | RKTA - ZYTL | Career | -78 ft/min, 0.0 m off | PASS | **Mission completed**. "Press to cancel IFR" never ticked, however often Enter was pressed; the mission ended well all the same. The mission that did not show our aircraft twice before (#TAH8310) did this time |
 | 01-01 | Vision Jet | ZBCZ - ZCAN | Career | -95 ft/min, 0.3 m off | PASS | **Mission completed**. Airport codes with a Z, which the text recognition tears apart ("Z NAA"), are read since this flight; such missions were passed over before. ATC kept asking for FL250 during the approach |
 | 01-01 | Vision Jet | ZBNY - ZBHH | Career | -88 ft/min, 0.2 m off | PASS | **Mission completed**. 52 kt of wind at the height of the descent, and 27 minutes from the skip to the stop |
+| 01-01 | Vision Jet | ZBHH - ZBBB | Career | -105 ft/min, 8.9 m off | PASS | **Mission completed**. Rolled 11 degrees to either side between 120 and 40 ft, and came down 9 m beside the centreline |
 
 ## 3. Career features
 

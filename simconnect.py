@@ -12,6 +12,7 @@ import time
 from ctypes import POINTER, byref, c_char_p, c_double, c_float, c_uint32, c_void_p
 
 USER = 0  # the user's own aircraft
+HARD = {0, 4, 15, 16, 17, 18, 19, 20, 23}      # runway surfaces: concrete, asphalt, oiled, steel mats, bitumen, brick, macadam, planks, tarmac
 FLOAT64, STRING256 = 4, 9
 PERIOD_SIM_FRAME, PERIOD_SECOND = 3, 4
 RECV_EXCEPTION, RECV_OPEN, RECV_QUIT, RECV_SIMOBJECT_DATA = 1, 2, 3, 8
@@ -190,11 +191,11 @@ class SimConnect:
     def airport(self, icao, timeout=8.0):
         """The game's own airport data: {"lat", "lon", "alt", "runways": [...]}, or None. Metres, degrees true.
         A runway's lat/lon is its middle; "ends" gives number and letter, "starts" the closed-off start and
-        "papi" (m from the start, degrees) or () for each end."""
+        "papi" (m from the start, degrees) or () for each end; "soft" is grass, earth, gravel, snow and what the game does not name."""
         lights = [f"{end}_{side}_VASI" for end in ("PRIMARY", "SECONDARY") for side in ("LEFT", "RIGHT")]
         records = self._facility_records(icao, timeout, (
                       "OPEN AIRPORT", "LATITUDE", "LONGITUDE", "ALTITUDE", "OPEN RUNWAY",
-                      "LATITUDE", "LONGITUDE", "ALTITUDE", "HEADING", "LENGTH", "WIDTH",
+                      "LATITUDE", "LONGITUDE", "ALTITUDE", "HEADING", "LENGTH", "WIDTH", "SURFACE",
                       "PRIMARY_NUMBER", "PRIMARY_DESIGNATOR", "SECONDARY_NUMBER", "SECONDARY_DESIGNATOR",
                       "OPEN PRIMARY_THRESHOLD", "LENGTH", "CLOSE PRIMARY_THRESHOLD",
                       "OPEN SECONDARY_THRESHOLD", "LENGTH", "CLOSE SECONDARY_THRESHOLD",
@@ -211,9 +212,9 @@ class SimConnect:
             elif parent in runways:         # a threshold of a runway we have: first primary, then secondary
                 runways[parent]["starts"].append(struct.unpack_from("<f", body)[0])
             else:
-                v = struct.unpack_from("<3d3f4i", body)
-                r = dict(zip(("lat", "lon", "alt", "heading", "length", "width"), v), ends=(v[6:8], v[8:10]), starts=[], lights=[])
-                r["heading"] = first_heading(r["heading"], v[6])
+                v = struct.unpack_from("<3d3f5i", body)
+                r = dict(zip(("lat", "lon", "alt", "heading", "length", "width"), v), soft=v[6] not in HARD, ends=(v[7:9], v[9:11]), starts=[], lights=[])
+                r["heading"] = first_heading(r["heading"], v[7])
                 runways[unique] = r
                 found["runways"].append(r)
         for r in runways.values():

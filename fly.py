@@ -249,16 +249,16 @@ class Cockpit:
             self._spoilers, self._spoiler_time = c.spoilers, now
 
     def anti_ice(self, now):
-        """In the air and near or below freezing: warm the engines and wings of the 737. It gathers ice in every cloud,
-        and only its own switches answer. On them 0 is ON."""
+        """In the air and near or below freezing: warm the wings, and the engines or the propeller. The 737 gathers ice in every cloud,
+        and only its own switches answer. On them 0 is ON; on those of the PC-12, 1."""
         temp = self.raw.get("temp", 15.0)
         cold = self.raw["on_ground"] < 0.5 and temp < (13.0 if self._warm else 10.0)
         if cold != self._warm and now - self._warm_time > 5.0:
             if self._warm is not None or cold:
                 print(f"  anti-ice {'on' if cold else 'off'}, {temp:.0f} degrees outside")
             self._warm, self._warm_time = cold, now
-            for name in ("ANTI_ICE_ENG_1", "ANTI_ICE_ENG_2", "ANTI_ICE_WING"):
-                self.sim.set_switch(name, 0.0 if cold else 1.0)
+            for name in ("ANTI_ICE_ENG_1", "ANTI_ICE_ENG_2", "ANTI_ICE_WING") if self.jet else PROP_ICE:
+                self.sim.set_switch(name, float(cold != self.jet))
 
     def lean(self, alt):
         """High up a piston engine wants less fuel with its thin air. A little on the rich side of the best."""
@@ -317,6 +317,8 @@ class Cockpit:
                 self._sent["tiller"] = (tiller, now)
         self.brakes(c.brake)
         self.lean(state.alt)
+        if not self.jet and PROP_ICE[0] in self.sim.switches():
+            self.anti_ice(time.monotonic())
         if c.trim and not auto:
             for _ in range(4 if self.small else 1):     # one click is only 0.03 degrees in the Vision Jet
                 self.sim.event("ELEV_TRIM_UP" if c.trim > 0 else "ELEV_TRIM_DN")
@@ -879,6 +881,8 @@ def one_flight(args, career_round):
                 if not mission.waypoints:
                     mission.limits = plan.limits
                 # Far out on a wide circuit the game lost track of us at Wakefield: the tower's turn came only at the touchdown.
+                if not info["on_ground"] and game_plan.distance(info["lat"], info["lon"], mission.destination.lat, mission.destination.lon) < 20000:
+                    career_round.skipped = True     # started again in the air behind the skip
                 mission.short = (small or not jet) and career_round.skipped
             mission.waypoints = mission.waypoints or plan.points
             mission.land, mission.ifr, mission.survey = True, plan.ifr, plan.survey
@@ -975,7 +979,7 @@ def other_end(runway):
     a = math.radians(runway.heading)
     lat = runway.lat + runway.length * math.cos(a) / 111132.0
     lon = runway.lon + runway.length * math.sin(a) / (111320.0 * math.cos(math.radians(runway.lat)))
-    return Runway(lat, lon, (runway.heading + 180.0) % 360.0, runway.alt, runway.length, runway.aim)
+    return Runway(lat, lon, (runway.heading + 180.0) % 360.0, runway.alt, runway.length, runway.aim, soft=runway.soft)
 
 
 def remember(runway):
@@ -1241,11 +1245,17 @@ def read_wind(sim):
     return 0.0, 0.0
 
 
-def with_tailwind(ground, runway, wind, lift_off=80.0):
-    """The take-off run grows with the wind from behind: then want more of the runway ahead, all of it at most."""
+PROP_ICE = "DEICE_AIRFRAME_1", "DEICE_PROPELLER_1", "DEICE_WINDSHIELD_1", "DEICE_WINDSHIELD_2"
+ON_GRASS = 1.3         # the take-off run on grass against a hard runway: dry grass 1.2, wet 1.3, as pilots reckon
+
+
+def with_tailwind(ground, runway, wind, airport=None, lift_off=80.0):
+    """The take-off run grows with the wind from behind, and on grass: then want more of the runway ahead, all of it at most."""
     tail = -wind[1] * math.cos(math.radians(wind[0] - runway[2]))
-    if tail > 0.0:
-        ground.enough = max(ground.enough, min(ground.enough * (1.0 + tail / lift_off) ** 2, runway[3] - 90.0))
+    soft = any(r.get("soft") and abs(r["length"] - runway[3]) < 1.0 and abs((r["heading"] - runway[2] + 90) % 180 - 90) < 2.0
+               for r in (airport or {}).get("runways", ()))
+    want = ground.enough * (1.0 + max(tail, 0.0) / lift_off) ** 2 * (ON_GRASS if soft else 1.0)
+    ground.enough = max(ground.enough, min(want, runway[3] - 90.0))
 
 
 def way_to_runway(sim, radio, lat, lon, hdg, span, ask=None):
@@ -1258,7 +1268,7 @@ def way_to_runway(sim, radio, lat, lon, hdg, span, ask=None):
         name = taxi.planned_runway(sim.saved_state(), code)
     wind = read_wind(sim)
     name, runway = taxi.take_off_end(airport, ground, name, wind)
-    with_tailwind(ground, runway, wind)
+    with_tailwind(ground, runway, wind, airport)
     here = ground.xy(lat, lon)
     route = taxi.game_way_out(sim.saved_state(), code, ground) if ask else None
     if route:
@@ -1284,7 +1294,7 @@ def make_room(sim, cockpit, radio, lock, state):
         code, airport, ground, things = map_here(sim, state.lat, state.lon)
         wind = read_wind(sim)
         runway = taxi.take_off_end(airport, ground, taxi.planned_runway(sim.saved_state(), code), wind)[1]
-        with_tailwind(ground, runway, wind)
+        with_tailwind(ground, runway, wind, airport)
         metres = taxi.push_distance(ground, ground.xy(state.lat, state.lon), state.hdg, cockpit.info["span"], runway, things)
         if metres == 0:
             here = ground.xy(state.lat, state.lon)

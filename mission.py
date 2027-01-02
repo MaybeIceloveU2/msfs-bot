@@ -168,7 +168,7 @@ def runway_at(airport, end, where_from):
                            lon=r["lon"] - half * math.sin(h) / (111320.0 * math.cos(math.radians(r["lat"]))),
                            heading=heading, alt=max(r["alt"], airport["alt"] if doubtful(airport, r) else r["alt"]) / 0.3048, length=r["length"],
                            aim=r["starts"][i] + min(330.0, 0.25 * r["length"]) if len(r["starts"]) > i else min(330.0, 0.25 * r["length"]),
-                           papi=tuple(r["papi"][i]) if r.get("papi") else ())
+                           papi=tuple(r["papi"][i]) if r.get("papi") else (), soft=bool(r.get("soft")))
             choices.append((e, start))
     if end:
         choices = [c for c in choices if c[0] == end]

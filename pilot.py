@@ -156,6 +156,7 @@ class Pilot:
     # behind the start and stood after 239 m: so aim as far in as the strip allows, up to SHORT_FAR.
     SHORT_AIM, SHORT_FAR, SHORT_BRAKES, SHORT_AFTER = 40.0, 90.0, 2.2, 2.0
     _short = False              # we land like that now
+    ON_GRASS, _grip = 0.6, 1.0          # what is left of the brakes on grass: our guess, not measured in the game
     _normal = None              # approach speed and brakes for any other runway
     SPARE = 1.15                # the runway must be this much longer than what we work out
     HARD = 1.5                  # m/s^2 needed to stop in time from which on we brake with all there is
@@ -297,6 +298,7 @@ class Pilot:
         self.lat0, self.lon0, self.course = runway.lat, runway.lon, runway.heading
         self.alt0, self.aim, self._length, self._usual_aim = runway.alt, runway.aim, runway.length, None
         self.glide, self._papi = math.tan(math.radians(self.m.glide)) if self.m.glide else GLIDE, ()
+        self._grip = self.ON_GRASS if runway.soft else 1.0
         self._normal = self._normal or (self.ac.approach, self.ac.brakes)
         (self.ac.approach, self.ac.brakes), self._short = self._normal, False
         if runway.papi and self.FLATTEST <= runway.papi[1] <= self.STEEPEST:
@@ -333,7 +335,7 @@ class Pilot:
         speed = max(air + tail, 5.0)
         way = self.aim + (self.SHORT_AFTER if self._short else self.FLOAT + self.BRAKES_AFTER) * speed
         while speed > 0:
-            slowing = self.ac.brakes + self.ac.drag * max(speed - tail, 0.0) ** 2 + G * self._uphill * FT
+            slowing = self._grip * self.ac.brakes + self.ac.drag * max(speed - tail, 0.0) ** 2 + G * self._uphill * FT
             way += speed * 0.05
             speed -= max(slowing, 0.2) * 0.05
         return self.SPARE * way
@@ -440,6 +442,8 @@ class Pilot:
     def assign_heading(self, heading):
         if self.phase != "CIRCUIT":
             return self.log(f"  ATC heading not flown in {self.phase}")
+        if self.m.short and self.m.destination:     # after the Career's skip the radio window showed the orders of the climb again
+            return self.log(f"  ATC heading {heading:.0f} true not flown: this close we follow the game's route")
         self.log(f"  flying ATC's heading, {heading:.0f} true")
         self._vector = (heading, self._last.t + (240.0 if self.m.ifr else 90.0))
 

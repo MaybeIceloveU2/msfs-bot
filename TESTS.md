@@ -10,9 +10,9 @@ Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
 |---|---|---|---|
 | `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls | 28 | PASS |
 | `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit, an engine that takes over when slow, an autopilot that weaves in the wind | 36 | PASS (1) |
-| `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
+| `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults, ice protection | 63 | PASS |
 | `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, lining up when already on a crossing runway, leaving the runway when no stand will do, not braking for our own echo | 23 | PASS |
-| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip | 13 | PASS |
+| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip, grass runways | 20 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
 | `test_mission.py` | Reading the game's flight plan | 2 | PASS |
@@ -97,6 +97,7 @@ Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
 | 01-01 | Pilatus PC-12 NGX | EDLS - LZSR | Career | on its belly | PARTIAL | **Mission completed**, grade A, +2,840 Cr. Runway of 546 m behind a ridge: 4.7 degree approach, reverse thrust and a stronger hand on the elevator were added on the way (five restarts of the bot in the air). First approach broken off without need, over the ridge. The second floated along the falling runway; the go-around came too late and took the gear in, so it sank onto the runway with the **wheels up**. Since then the flare follows the ground, and the gear stays out until 150 ft |
 | 01-01 | Pilatus PC-12 | KXMR - KAKQ | Career, cargo | -51 ft/min, 0.5 m off; then -100 ft/min, 0.5 m off | FAIL | **Mission failed: "You landed in the wrong place"**. After the skip the bot flew a wide circuit (11 minutes) and landed on runway 02 as planned, but the game had changed to runway 20 a few seconds before the touchdown and still wanted "Fly to KAKQ". Took off again and landed on 20; the step stayed open. On that final the power lever jumped to 80-99 % although the bot asked for none (probably another lever on the desk), 97 kt at the touchdown, and the aircraft left the runway to the left |
 | 01-02 | Pilatus PC-12 | EGBK - ESFI | Career, cargo | -87 ft/min, 0.1 m off | PARTIAL | **Mission completed**, grade S (99 %, 100 %, 99 %; aviator 100 %). Took off from runway 31 instead of 21R, because the hold line lies on the crossing runway (fixed, simulated only). After the landing the bot found no stand it fits into and stopped on the runway; now it drives back and off the runway behind the hold line, seen in the game |
+| 01-02 | Pilatus PC-12 | EPSB - LUBL | Career, cargo | -191 ft/min, 0.1 m off | PARTIAL | **Mission completed**, grade A (99 %, 100 %, 98 %), +2,340 Cr. Backtracked and lined up on the ordered runway 04 by itself. After the skip to the descent the radio window showed the orders of the climb again and the bot turned to an old heading: started again once in the air; within reach of the destination it no longer follows such headings. Ice protection was switched on by hand in the climb; the bot does it itself since then, seen once at 8 degrees. Two presses of Enter did not reach the game because another window was in front |
 
 ## 3. Career features
 
@@ -105,6 +106,8 @@ Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
 | Choose the next VIP mission, move the aircraft there | PASS | PASS | |
 | Maintenance check and refuelling | PASS | PASS | |
 | Skip Preflight and Taxi | PASS | PASS | Failed once when the panel title was unreadable; fixed |
+| Grass runways: surface read from the game, 30 % more take-off run asked for, brakes counted at 60 % | PASS | not flown yet | The two figures are estimates, not measured |
+| Ice protection of the PC-12 (airframe, propeller, windshield) | PASS | partly | Switched on by itself on the way to LUBL; icing itself went from 2 % to 0 after switching it on by hand |
 | Backtrack on the runway and U-turn | PASS | PASS | VVPO runway 18; LIQB runway 30, only 21.5 m wide |
 | Short strip with a turboprop: touch down early, brake at once | PASS | PARTIAL | ETHE, 497 m: stood after 239 m, but touched down 3 m behind the start |
 | Take-off, climb on NAV, skip to the descent | PASS | PASS | |

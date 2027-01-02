@@ -64,6 +64,7 @@ class Runway:
     length: float       # m
     aim: float          # touchdown zone, m from the start
     papi: tuple = ()    # its PAPI lights: (m from the start, the angle in degrees that shows two white and two red)
+    soft: bool = False  # grass, earth, snow: longer to get off the ground, and the brakes hold less
 
 
 def runway_from(v):

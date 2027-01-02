@@ -37,7 +37,7 @@ RUNWAYS = {"07L": (13.9, 100.6, 70.0), "07R": (*at(300, 1500), 70.0), "25R": (*a
 
 class FakeSim:
     def __init__(self, human_at=None, dead_elevator=False, restart_at=None, fade=True, clear_at=0.0,
-                 altitude=None, land_on=None, quick=False, talk=(), stick_noise=False, ap="works", gps=(), aloft=None, rotor=None, van=0, key_works=True, taxi_service=False, airport_list=False, cold=None, starts=True, lights=(), **plane):
+                 altitude=None, land_on=None, quick=False, talk=(), stick_noise=False, ap="works", gps=(), aloft=None, rotor=None, van=0, key_works=True, taxi_service=False, airport_list=False, cold=None, starts=True, lights=(), icy=False, **plane):
         # Parked as in the game: a little off the centreline, nose a few degrees off the runway.
         lat, lon = at(22, 2.4)
         nose = 74.4
@@ -61,6 +61,7 @@ class FakeSim:
         self.answers, self.answered, self.window, self.opens, self.mhz = [], set(), False, 0, 118.2
         self.key_works, self.landing_asked = key_works, None
         self.error, self.latest = None, None        # this object is also the screen reader
+        self.ice, self.warmed = dict.fromkeys(fly.PROP_ICE, 0.0) if icy else {}, 0
         self.c = Controls()         # what the surfaces really do
         self.asked = Controls()     # what the bot asked for
         self.fade = fade
@@ -142,12 +143,15 @@ class FakeSim:
                 + "ParkingIndex=2\n")
 
     def switches(self):
-        return set(self.avionics) | {"ELECTRICAL_LINE_AVIONICS_BUS_1_TO_AVIONICS_BUS_2"}
+        return set(self.avionics) | set(self.ice) | {"ELECTRICAL_LINE_AVIONICS_BUS_1_TO_AVIONICS_BUS_2"}
 
     def switch(self, name):
         return self.avionics[name]
 
     def set_switch(self, name, value):
+        if name in self.ice:
+            self.ice[name], self.warmed = value, self.warmed + value
+            return
         assert name in self.avionics and self.burning
         self.avionics[name] = value
 
@@ -419,7 +423,7 @@ class FakeSim:
         v = dict(t=t, lat=s.lat, lon=s.lon, alt=s.alt, agl=s.agl, pitch=-s.pitch, bank=-s.bank, hdg=s.hdg,
                  ias=s.ias, tas=s.tas, vs=self.needle, climb=s.vs / 60, ve=s.ve, vn=s.vn, on_ground=float(s.on_ground),
                  flaps=float(c.flaps), torque=100 * self.plane.eng, n1=0.0, elevator=c.elevator,
-                 aileron=c.aileron, throttle=self.lever, trim_position=self.plane.trim, gear=1.0, parking=self.parking, brake=c.brake, autopilot=self.panel["ap_master"], crashed=0.0, temp=15.0)
+                 aileron=c.aileron, throttle=self.lever, trim_position=self.plane.trim, gear=1.0, parking=self.parking, brake=c.brake, autopilot=self.panel["ap_master"], crashed=0.0, temp=14.0 - 0.01 * s.agl if self.ice else 15.0)
         if s.t - (self.heights[-1][0] if self.heights else -9) > 1:
             self.heights.append((s.t, s.agl, s.hdg))
             along, right = xy(self.plane, RUNWAYS["07L"])
@@ -507,6 +511,7 @@ SKYHAWK = dict(vs0=40, vs1=48, mass=1000, area=16.2, power=134e3, thrust=2400, n
 # name: (simulator, bot, text the log must hold, extra check on the finished flight)
 CASES = {
     "whole circuit": ({}, {}, LANDED, None),
+    "ice": (dict(icy=True), {}, LANDED, lambda s, p: s.warmed == 4 and not any(s.ice.values())),
     "light and quick": (dict(SKYHAWK, wind=wind(75, 15), gust=0.4), {"own": dict(vs0=40, vs1=48, flap_notches=3)}, LANDED,
                         lambda s, p: s.shaking() < 0.1 and p._calm < 0.6),
     "small circuit": (dict(SKYHAWK, wind=wind(75, 15), gust=0.4), {"own": dict(vs0=40, vs1=48, flap_notches=3), "near": True}, LANDED,

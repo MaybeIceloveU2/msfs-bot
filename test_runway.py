@@ -3,12 +3,14 @@
     python test_runway.py           all cases
     python test_runway.py NAME -v   one case, with the bot's own log
 """
+import dataclasses
 import math
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import atc
+import fly as bot
 from flight_model import Plane
 from jet import Jet, JetPilot
 from pilot import Aircraft, KT, Mission, Pilot
@@ -50,6 +52,9 @@ CASES = {
     "Caravan, short strip, tailwind": ("prop", 497, tail(5), {}, "circles"),
     "PC-12, calm": ("pc12", 1100, NO_WIND, {}, "lands"),
     "PC-12, short strip behind a ridge": ("pc12", 546, NO_WIND, {"glide": 4.5}, "lands"),
+    "PC-12, grass": ("pc12", 1100, NO_WIND, {"soft": True}, "lands"),
+    "Caravan, grass strip": ("prop", 560, NO_WIND, {"soft": True}, "lands"),
+    "Caravan, grass too short": ("prop", 400, NO_WIND, {"soft": True}, "circles"),
     "PC-12, after a skip": ("skip", 1300, NO_WIND, {}, "lands"),
     "PC-12, after a skip, the game wants the other end": ("skip", 1300, NO_WIND, {"asked": 250.0}, "lands"),
     "Caravan, headwind": ("prop", 1000, wind(70, 12), {}, "lands"),
@@ -88,7 +93,7 @@ def fly(name, verbose=False):
     jet, log = kind == "jet", []
     a = math.radians(250.0)
     where = dict(lat=LAT + 12000 * math.cos(a) / 111132.0, lon=LON + 12000 * math.sin(a) / 108000.0, hdg=250.0, field=FIELD, wind=blowing)
-    mission = Mission(pattern_height=3000.0 if jet else 1000.0, runway=runway(length), land=True, any_length=extra.get("any_length", False),
+    mission = Mission(pattern_height=3000.0 if jet else 1000.0, runway=dataclasses.replace(runway(length), soft=extra.get("soft", False)), land=True, any_length=extra.get("any_length", False),
                       glide=extra.get("glide", 0.0))
     say = print if verbose else log.append
     if jet:
@@ -105,7 +110,11 @@ def fly(name, verbose=False):
     swings = []
     controls, step, circled, gear_out, turned = pilot.update(plane.state()), 0, 0.0, 0.0, False
     while plane.t < 4200 and not pilot.result and circled < 700:
+        if extra.get("soft"):           # the brakes hold less on grass
+            asked, controls.brake = controls.brake, controls.brake * pilot.ON_GRASS
         plane.step(controls, 1 / 60)
+        if extra.get("soft"):
+            controls.brake = asked
         controls.trim, step = 0, step + 1
         if step % 2:
             continue
@@ -165,6 +174,20 @@ def sums():
     small._use_runway(atc.Runway(34.0, 132.0, 90.0, 20.0, 350.0, 200.0))
     small.m.any_length = True
     assert not small.too_short()
+    hard, soft = (atc.Runway(34.0, 132.0, 90.0, 20.0, 2000.0, 200.0, soft=s) for s in (False, True))
+    small.m.any_length = False
+    small._use_runway(hard)
+    need = small.landing_distance()
+    small._use_runway(soft)
+    assert 1.1 * need < small.landing_distance() < 1.6 * need and bot.other_end(soft).soft
+    # The take-off: more of the runway on grass and with the wind behind us, never more than there is.
+    class Field:
+        enough = 650.0
+    for length, wind_now, grass, want in ((2000, (70.0, 0.0), False, 650), (2000, (70.0, 0.0), True, 845), (2000, (250.0, 8.0), False, 786),
+                                          (800, (250.0, 8.0), True, 710), (600, (70.0, 0.0), True, 650)):
+        field = Field()
+        bot.with_tailwind(field, (0.0, 0.0, 250.0 - 180.0, float(length), 20.0), wind_now, {"runways": [{"length": length, "heading": 250.0, "soft": grass}]})
+        assert abs(field.enough - want) < 1.0, (length, wind_now, grass, field.enough)
     # ATC may not send us to a runway that is too short, and says it only once.
     said = []
     pilot = JetPilot(Jet(**{**GAME_737, "weight": 55565.0}), Mission(runway=runway(3000), land=True), log=said.append)

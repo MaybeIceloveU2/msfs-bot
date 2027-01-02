@@ -413,7 +413,7 @@ class Pilot:
         self.log(f"  flying ATC's altitude, {alt:.0f} ft")
         self.pattern_alt = alt
         if self.phase == "CIRCUIT" and len(self._legs) > 1:
-            self._rejoin(s)
+            self._rejoin(s, straight_on=True)
         self._legs = [(a, b, alt) for a, b, _ in self._legs]
 
     def assign_runway(self, runway, name):
@@ -646,8 +646,8 @@ class Pilot:
                      f"{at(self.aim):.0f} ft where we touch down (thought: {self.alt0:.0f})")
             self.alt0, self._uphill, self.m.survey = at(self.aim), rise / 10.0, False
 
-    def _rejoin(self, s):
-        """Plan again from here, to the present altitude and runway."""
+    def _rejoin(self, s, straight_on=False):
+        """Plan again from here, to the present altitude and runway. straight_on: if we fly the downwind leg already, stay on it."""
         if not self._arriving or self.go_arounds:
             return self._join_circuit(s)
         here, alt = self._to_xy(s.lat, s.lon), self.pattern_alt
@@ -664,7 +664,11 @@ class Pilot:
         if abs(here[1]) < 1500 and here[0] < base_x - 1500:
             self._legs.append((here, (base_x, 0.0), alt))
             return
-        if here[0] < base_x + 3000 and abs(here[1]) > 0.8 * abs(off):
+        away = straight_on and abs(wrap(math.degrees(math.atan2(s.ve, s.vn)) - self.course)) > 120
+        if away and not self._via and here[0] > base_x + 1000 and abs(here[1]) > 0.5 * abs(off):
+            corner = (base_x, off)          # on the downwind leg already: at Battambang a new altitude cost a whole extra circle
+            self._legs.append((here, corner, alt))
+        elif here[0] < base_x + 3000 and abs(here[1]) > 0.8 * abs(off):
             corner = (base_x, off)
             if abs(here[1]) > abs(off) + 500:
                 self._legs.append((here, corner, alt))

@@ -90,6 +90,7 @@ class Steps:
         self._runway = (None, 0)                # the runway it wants us to land on, and for how many readings in a row
         self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
         self.landed = False     # "Taxi" comes twice in a mission
+        self.low = False        # just above the runway, or rolling along it
         self._climb = (0.0, 0)  # ft the mission wants us to climb to, and for how many readings
         self._off = 0           # readings in a row with the last step, to shut everything down
         self._open = False      # a step for Enter, or one that has us wait, is still open
@@ -137,7 +138,7 @@ class Steps:
 
     def asked_again(self, text, now):
         """ATC said this. When it has waited for us in vain, the step was there and could not be read: press Enter for it."""
-        if AGAIN.search(text) and now - self.pressed > self.AGAIN and self.press():
+        if AGAIN.search(text) and not (self.low and self._land > 0) and now - self.pressed > self.AGAIN and self.press():
             self.pressed = now
             self.log("  bot: pressed Enter, as ATC is waiting for an answer")
 
@@ -200,6 +201,10 @@ class Steps:
             if now - when > self.LATER:         # ATC may have said something new since: the same step, another answer
                 tries = 0
             if self._seen[key] < 2 or tries >= self.TRIES or now - when < self.AGAIN:
+                continue
+            # At Battambang "contact tower" came 38 ft above the runway. After Enter the mission went back from "Land on runway"
+            # to "Approach", and the landing did not count.
+            if self.low and self._land > 0:
                 continue
             if self.press():
                 self._asked[key] = (tries + 1, now)

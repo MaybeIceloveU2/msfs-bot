@@ -1533,6 +1533,8 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             if pilot.on_autopilot:
                 pilot.follow_through(cockpit.raw["elevator"], cockpit.raw["aileron"])
             if talk:
+                if radio.steps:
+                    radio.steps.low = driver is pilot and state.agl < 500.0 and pilot.phase in ("FINAL", "FLARE", "ROLLOUT")
                 radio.step(pilot, time.monotonic())
             if career_round and talk:
                 if driver is pilot:

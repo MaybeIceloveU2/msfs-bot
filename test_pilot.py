@@ -8,6 +8,7 @@ import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
+from atc import Runway
 from flight_model import Plane
 from pilot import Aircraft, KT, Mission, Pilot
 
@@ -115,6 +116,29 @@ def fly(name, verbose=False):
                       f"weakest climb {weakest:.0f}, {pilot.go_arounds} go-arounds, {plane.t / 60:.1f} min"), log
 
 
+def new_altitude():
+    """ATC gives another altitude while we fly the downwind leg of the destination: on to the corner, no circuit more."""
+    for side in (1.0, -1.0):
+        plane = Plane(**PC12, airborne=(2500, 120), hdg=250.0)
+        there = Runway(plane.lat, plane.lon, 70.0, plane.field, 1500.0, 300.0)
+        pilot = Pilot(Aircraft(60, 74.5, flap_notches=3, climb=130.0, turboprop=True), Mission(destination=there, pattern_height=1500.0), log=lambda *_: None)
+        plane.step(pilot.update(plane.state()), 1 / 120)        # only now it has a speed over the ground
+        pilot._begin_route(plane.state())
+        pilot.m.right_pattern, pilot.pattern_alt = side > 0, plane.field + 1500.0
+        off, _, base_x = pilot._circuit_shape()
+        a = math.radians(pilot.course)
+        x, y = base_x + 3500.0, off      # past the runway, and flying away from it
+        plane.lat += (x * math.cos(a) - y * math.sin(a)) / 111132.0
+        plane.lon += (x * math.sin(a) + y * math.cos(a)) / (111320.0 * math.cos(math.radians(plane.lat)))
+        pilot._rejoin(plane.state(), straight_on=True)
+        ends = [there for _, there, _ in pilot._legs]
+        far = sum(math.dist(p, q) for p, q, _ in pilot._legs)
+        direct = (x - base_x) + abs(off)
+        if len(ends) != 2 or abs(ends[0][0] - base_x) > 1.0 or abs(ends[0][1] - off) > 1.0 or far > direct + 100.0:
+            return "new altitude on downwind", False, f"side {side:+.0f}: {far:.0f} m instead of {direct:.0f}, by {ends}", []
+    return "new altitude on downwind", True, f"{far:.0f} m left to the final, the shortest is {direct:.0f}", []
+
+
 def main():
     names = [a for a in sys.argv[1:] if a != "-v"]
     if "-v" in sys.argv:
@@ -123,6 +147,8 @@ def main():
         # Leave half the cores to the game.
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             results = list(pool.map(fly, names or CASES))
+    if not names:
+        results.append(new_altitude())
     failed = 0
     for name, ok, text, log in results:
         print(f"{'ok  ' if ok else 'FAIL'} {name:24} {text}")

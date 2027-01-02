@@ -132,4 +132,18 @@ for n in range(3):
     steps.step(bare, 0.8 * n)
 assert steps.skip == "taxi" and not steps.waiting(3.0)
 assert not panel([line("Climb", 58, 1557), line("Fly to CAMEL", 103, 1607)])
+# Just above the runway the landing comes first: Enter for the tower took the mission back to "Approach" at Battambang.
+final = [TITLE, line("Landing", 112, 1526), line("Press to contact tower via radio", 146), line("Land on runway 07", 200)]
+for low, presses in ((True, 0), (False, 1)):
+    pressed = []
+    steps = Steps(lambda: pressed.append(1) or True, lambda *_: None)
+    steps.low = low
+    for n in range(5):
+        steps.step(final, 1.0 * n)
+    steps.asked_again("PHNOM PENH Pilatus DGV, please acknowledge.", 6.0)
+    assert len(pressed) == presses, (low, pressed)
+steps.low = True
+for n in range(5):      # landed: that step is gone, and the tower may have its answer
+    steps.step([TITLE, line("Landing", 112, 1526), line("Press to contact tower via radio", 146), line("Reduce speed", 200)], 60.0 + n)
+assert len(pressed) == 2, pressed
 print("mission steps: all passed")

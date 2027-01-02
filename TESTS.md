@@ -4,21 +4,22 @@ Last updated: 2027-01-02. **PASS** = did what it should. **PARTIAL** = got there
 
 ## 1. Automated suites (no game needed)
 
-Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
+Run with `python test_<name>.py`. All twelve were run on 2027-01-02 and passed.
 
 | Suite | What it checks | Cases printed | Result |
 |---|---|---|---|
 | `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls, no levelling off right after take-off, no extra circle after a new altitude, another route from ATC in the air | 31 | PASS |
 | `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit, an engine that takes over when slow, an autopilot that weaves in the wind | 41 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, service cars in the way, faults, ice protection | 64 | PASS |
-| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, lining up when already on a crossing runway, leaving the runway when no stand will do, not braking for our own echo | 24 | PASS |
+| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, lining up when already on a crossing runway, leaving the runway when no stand will do, not braking for our own echo, round with the tug out of the wind | 25 | PASS |
 | `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip, grass runways, a tailwind that drops low down | 22 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
 | `test_mission.py` | Reading the game's flight plan | 2 | PASS |
 | `test_learn.py` | Learning how an aircraft answers its controls | 1 + 24 aircraft | PASS (2) |
 | `test_steps.py` | Reading the Mission Steps panel, also when its title cannot be read | - | PASS |
-| `test_career.py` | Hangar, fuel, skips, Restart, choosing the next VIP mission, "Mission Failed" | - | PASS |
+| `test_career.py` | Hangar, fuel, skips, Restart, choosing the next VIP mission, "Mission Failed", a propeller that does not stop | - | PASS |
+| `test_terrain.py` | The hills before the runway: slope of the final, height of the circuit, no answer from the map | - | PASS |
 
 (1) The case "small jet, much drag" passes on its speed, but touches down at -581 ft/min, which is too hard.
 
@@ -104,6 +105,8 @@ Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
 | 01-02 | Pilatus PC-12 | WIBB - VDBG | Career, cargo | -71 ft/min, 0.1 m off | PARTIAL | **Paid in full (+2,170 Cr.), but only after a restart of the game, and no grade was shown.** "Press to contact tower" came 38 ft above the runway, the bot pressed Enter, and the panel went back from "Land on runway 07" to "Approach: Fly to VDBG". The same had happened at KAKQ. Two more landings there (-46 and -86 ft/min), and a pass 26 m from the middle of the field did not help. After the shutdown with Ctrl+Shift+E the panel stayed as it was and the pause menu no longer opened; the game was restarted, and then showed the payout. Since changed: no Enter below 150 ft on the final while the landing step is open (simulated only; that the Enter was the cause is likely, not proven). A new altitude from ATC on the downwind leg cost a whole extra circle (fixed, simulated only). Before, "acknowledge handoff" was never ticked despite many tries |
 | 01-02 | Pilatus PC-12 | RJOW - ZBTL | Career, cargo | -116 ft/min, 0.0 m off | PASS | **Mission completed** in one run, nothing by hand in the air, grade A (99 %, airline procedures 75 %, 99 %; aviator 100 %), +2,850 Cr. "Announce Final" came at about 480 ft above the ground and had to be answered, so the height below which the bot no longer presses Enter was lowered from 500 to 150 ft |
 | 01-02 | Cessna 208B Cargo | RJTF - RJNH | Career, cargo | -120 ft/min, 0.3 m off | PARTIAL | **Mission completed**, grade A (95 %, airline procedures 68 %, 98 %; aviator 100 %), +2,500 Cr. The game had hung on the fuel page and was restarted first. Took off from 788 m with some 10 kt of tailwind: off the ground after 323 m, 50 ft high after 634 m. Leaving without a flight plan, the bot knew only the last two points of the route; the game drew the others after the clearance in the air, so it was started again to read them (it now does that by itself, simulated only). After the skip ATC sent it back up to 2,100 ft each time it came down, which cost a circle; after the skip it no longer climbs for ATC (seen in the game, after another restart of the bot). "Cancel IFR" was never ticked, which did no harm |
+| 01-02 | Cessna 208B Cargo | RJTF - RJTQ | Career, cargo | -1 ft/min, 9.4 m off | PARTIAL | **Mission completed**, grade A (87 %, airline procedures 75 %, 98 %; aviator 100 %). Landed beside a volcano with 19 kt of wind, 47 degrees off the runway. At the stand the wind (30 to 50 kt there) blew straight into the stopped propeller and kept it turning at 1,000 rpm, so "Wait for engine shutdown" never ended; no lever feathered the propeller and the engine could not be started again. Done by hand, with scripts: the game's tug turned the aircraft across the wind, the propeller stopped at once, and the tug pushed it back onto the stand |
+| 01-02 | Pilatus PC-12 | VVPD - VYAN | Career, cargo | -112 ft/min, 0.3 m off | FAIL | **Crashed into a ridge, grade C.** The circuit height asked for was too low for the hills, so the bot climbed and went round again; on the next final the usual 3 degrees led into a 690 ft ridge 4 km before the runway. The game put the aircraft back to the start of the descent; with `--glide 5`, set by hand, it cleared the ridge and landed, and the mission was completed (99 %, airline procedures 75 %, aircraft 0 %; aviator: 1 crash). Since then the bot looks at a map of ground heights before a Career landing and chooses the slope and the circuit height itself (section 3) |
 
 ## 3. Career features
 
@@ -130,3 +133,5 @@ Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
 | Press buttons when the game has left full screen | - | PASS | ALT+Enter had been sent by accident (Enter during a skip); now one key at a time |
 | Go on by itself after "Mission Failed" | PARTIAL | NOT TRIED | Only the reading of the page is tested |
 | Fly missions until a credit goal (`--until`) | PARTIAL | PASS | Goes from one mission to the next by itself |
+| A steeper way down and a higher circuit where hills stand before the runway (map of ground heights) | PASS | not yet | On the real ground of Ann it finds the ridge that was hit, 696 ft at 4.0 km, and asks for 3.8 degrees and more |
+| Wind keeps the stopped propeller turning: the tug takes the aircraft round, across the wind | PASS | by hand | Done with scripts at Miyakejima; the built-in version has only been simulated |

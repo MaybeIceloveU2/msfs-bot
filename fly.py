@@ -25,6 +25,7 @@ import time
 import career
 import mission as game_plan
 import taxi
+import terrain
 from atc import ASK_OUT, ASK_PARKING, ASK_PATTERN, Radio, Runway, runway_from
 from autopilot import Autopilot
 import preflight
@@ -602,6 +603,55 @@ class Cockpit:
         print("the engine is still running; shut it down yourself")
         return False
 
+    def out_of_the_wind(self, patience=120.0):
+        """Parked, the engine off, but the wind on the nose keeps the propeller turning, and the game waits for it to stand
+        (Miyakejima, 30 kt and more): let the tug take us round, back onto the same spot, across the wind."""
+        names = {"burning": ("GENERAL ENG COMBUSTION:1", "bool"), "prop": ("PROP RPM:1", "rpm"), "tug": ("PUSHBACK STATE", "enum"),
+                 "wind": ("AMBIENT WIND VELOCITY", "knots"), "from": ("AMBIENT WIND DIRECTION", "degrees")}
+        did = self.sim.subscribe(names)
+        start, v = self.sample(10), None
+        end = time.monotonic() + 3.0
+        while v is None and time.monotonic() < end:
+            self.sim.poll()
+            time.sleep(0.1)
+            v = self.sim.read(did)[1]
+        if self.jet or not start or not v or v["burning"] > 0.5 or v["prop"] < 100.0 or v["wind"] < 10.0:
+            return False
+        print(f"the wind ({v['wind']:.0f} kt) keeps the propeller turning: the tug takes us round, across the wind")
+        ends = [(v["from"] + side + more) % 360.0 for side in (90, -90) for more in (-20, -10, 0, 10, 20)]
+        ground = taxi.Ground(start.lat, start.lon, [], [], [])
+        gone, near, thought, aim, last = 0.0, 99.0, -99.0, start.hdg, (0.0, 0.0)
+        self.parking_brake(0)
+        self.sim.event("TOGGLE_PUSHBACK")
+        begin, there = time.monotonic(), False
+        try:
+            while time.monotonic() - begin < patience:
+                state = self.sample(10)
+                if state is None:
+                    raise Handover("the simulator is paused")
+                now, here = time.monotonic(), ground.xy(state.lat, state.lon)
+                gone, last = gone + math.dist(here, last), here
+                off = math.hypot(*here)
+                if off > 45.0 or now - begin > 15.0 and gone < 1.0:
+                    break
+                if gone > 10.0 and min(abs(wrap(state.hdg - h)) for h in ends) < 15.0:
+                    if off < 1.5 or off < 5.0 and off > near + 0.3:
+                        there = True
+                        break
+                    near = min(near, off)
+                if now - thought > 1.0:
+                    thought = now
+                    aim = taxi.tug_way(-here[0], -here[1], state.hdg, ends)[2]
+                if (self.sim.read(did)[1] or v)["tug"] < 2.5:
+                    self.sim.event("KEY_TUG_HEADING", int(aim % 360.0 / 360.0 * 4294967295))
+        finally:
+            self.sim.poll()
+            if (self.sim.read(did)[1] or v)["tug"] < 2.5:
+                self.sim.event("TOGGLE_PUSHBACK")
+            self.parking_brake(1)
+        print(f"  {'back on the spot' if there else 'not back on the spot'}, {off:.1f} m off")
+        return there
+
     def let_go(self):
         """Leave the aircraft tidy: neutral stick in the air, idle and braked on the ground."""
         if not self.raw:
@@ -901,6 +951,8 @@ def one_flight(args, career_round):
             mission.gps = (small or not jet) and (args.on_route or not args.waypoint)     # the 737's own computer has a route of its own
             print(f"mission: {plan.departure} to {plan.destination} runway {name}, {len(mission.waypoints)} points between, "
                   f"{game_plan.distance(info['lat'], info['lon'], mission.destination.lat, mission.destination.lon) / 1000:.0f} km")
+            if plan.career and (small or not jet):
+                mind_the_hills(mission, asked=bool(args.glide))
         elif args.land and not info["on_ground"]:
             try:
                 with open(LAST_RUNWAY) as f:
@@ -995,6 +1047,26 @@ def put_back(cockpit, patience=90.0):
         except Restarted:       # its clock may start anew
             return True
     return False
+
+
+def mind_the_hills(mission, asked=False, look=terrain.look):
+    """Before a Career landing: a steeper way down, and a higher circuit, where hills stand in the way. At Ann the usual
+    3 degrees led into a ridge 4 km before the runway."""
+    there = mission.destination
+    found = look(there, right=mission.right_pattern)
+    if not found:
+        print("the map of ground heights does not answer: coming down the usual way")
+        return
+    need, where, top = found
+    if where and not asked:
+        mission.glide = min(terrain.STEEPEST, need + 0.2)
+        print(f"a hill of {where[1]:.0f} ft stands {where[0] / 1000:.1f} km before the runway: coming down at {mission.glide:.1f} degrees")
+        if need > terrain.STEEPEST:
+            print("warning: that is still too low over it; better another runway, or --other-end")
+    height = min(top - there.alt + 1150.0, 3000.0)
+    if mission.firm_circuit and height > mission.pattern_height:
+        mission.pattern_height = height
+        print(f"hills up to {top:.0f} ft beside the runway: the circuit is {height:.0f} ft above it")
 
 
 def other_end(runway):
@@ -1504,7 +1576,7 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 left = (driver not in (None, pilot) and driver.result == "clear of the runway"
                         or driver is None and career_round and only_park and not cockpit.info.get("on_runway", 1))
                 if left and career_round and talk and radio.steps and radio.reader:
-                    if career.to_the_end(sim, radio.reader, radio.steps, skip, ShutdownKey(), cockpit.hold_still):
+                    if career.to_the_end(sim, radio.reader, radio.steps, skip, ShutdownKey(), cockpit.hold_still, calm=cockpit.out_of_the_wind):
                         return 0
                 if not left and (driver not in (None, pilot) or (driver and not (park and driver.result == "landed and stopped"))):
                     break
@@ -1557,7 +1629,7 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 mind_the_steps(radio, career_round, flying=not state.on_ground)
                 if driver is not pilot and not out_first and radio.steps and radio.reader and ends < 3 and (radio.steps.shutdown or radio.steps.skip == "shutdown"):
                     ends += 1           # it may be offered only on the way to the stand: every metre less to drive is one less to crash on
-                    if career.to_the_end(sim, radio.reader, radio.steps, skip, ShutdownKey(), cockpit.hold_still):
+                    if career.to_the_end(sim, radio.reader, radio.steps, skip, ShutdownKey(), cockpit.hold_still, calm=cockpit.out_of_the_wind):
                         return 0
                     cockpit.release_brake()
                     last = state = cockpit.sample() or state

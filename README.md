@@ -195,6 +195,7 @@ Started in the air, the bot flies the waypoints and then holds course and altitu
 - `fly.py` the main program, `pilot.py` the bot's flying, `jet.py` the part for jets, `autopilot.py` the aircraft's autopilot, `simconnect.py` the link to the game
 - `mission.py` reads the game's flight plan, `atc.py` the radio, `screen.py` reads text from the screen, `inputs.py` locks the keyboard, `taxi.py` drives on the ground
 - `preflight.py` Ready to Fly and the check before the flight, `learn.py` the learning, `steps.py` the Mission Steps, `career.py` the rules of Career
+- `terrain.py` looks for hills before the runway on a public map (opentopodata.org), to which only the position of the airport is sent
 - `probe.py` only reads the state of the aircraft
 - [TESTS.md](TESTS.md) what passed and what did not, in the simulation and in the game
 - `test_*.py` and `flight_model.py` the tests, which need no game

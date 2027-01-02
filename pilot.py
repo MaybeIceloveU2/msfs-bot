@@ -304,7 +304,7 @@ class Pilot:
         if runway.papi and self.FLATTEST <= runway.papi[1] <= self.STEEPEST:
             before = self.aim, self.too_short()
             self.aim, self._papi = max(runway.papi[0], 100.0), tuple(runway.papi)
-            self.glide = math.tan(math.radians(runway.papi[1]))
+            self.glide = math.tan(math.radians(max(runway.papi[1], self.m.glide)))
             if self.too_short() and not before[1]:      # the same angle, but touch down earlier
                 self.aim = before[0]
         if getattr(self.ac, "turboprop", False) and self.too_short():

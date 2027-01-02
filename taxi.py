@@ -86,6 +86,43 @@ def size(span, title=""):
     return next((m for name, m in SMALL.items() if title.startswith(name)), UNKNOWN)
 
 
+TUG_TURN = 10.0     # m: how tightly the game's tug turns us (measured with the C208B)
+
+
+def tug_way(x, y, hdg, ends):
+    """Pushed backwards by the tug onto a point x, y m from here, to stand there at one of the headings ends, in up to
+    three turns: (m it takes, m it misses, the heading to ask of the tug now)."""
+    def arc(h, to):
+        a, h = math.radians(wrap(to - h)), math.radians(h)
+        side = math.copysign(TUG_TURN, a)
+        return side * (math.cos(h + a) - math.cos(h)), -side * (math.sin(h + a) - math.sin(h)), abs(a) * TUG_TURN
+
+    found = None
+    headings = {h: (-math.sin(math.radians(h)), -math.cos(math.radians(h))) for h in range(0, 360, 15)}
+    for first, u in headings.items():
+        ax, ay, al = arc(hdg, first)
+        for end in ends:
+            bx, by, bl = arc(first, end)
+            rx, ry = x - ax - bx, y - ay - by
+            straight = max(0.0, rx * u[0] + ry * u[1])
+            miss = math.hypot(rx - straight * u[0], ry - straight * u[1])
+            found = min(found or (math.inf,), (al + bl + straight + 6.0 * miss, al + bl + straight, miss, first, straight, end))
+        for second, w in headings.items():
+            cross = u[0] * w[1] - u[1] * w[0]
+            if abs(cross) < 0.2:
+                continue
+            bx, by, bl = arc(first, second)
+            for end in ends:
+                cx, cy, cl = arc(second, end)
+                rx, ry = x - ax - bx - cx, y - ay - by - cy
+                straight, then = (rx * w[1] - ry * w[0]) / cross, (u[0] * ry - u[1] * rx) / cross
+                if straight >= 0.0 and then >= 0.0:
+                    way = al + bl + cl + straight + then
+                    found = min(found, (way, way, 0.0, first, straight, second))
+    _, way, miss, first, straight, then = found
+    return way, miss, first if straight > 2.0 or abs(wrap(first - hdg)) > 6.0 else then
+
+
 def things_around(ground, around, lat, lon, speed_now=0.0):
     """What SimConnect.look_around() found, without ourselves. speed_now: ours, m/s. The answer is a second old, and while we
     roll it shows us where we were then: the bot braked for that, and never got faster than 8 kt."""

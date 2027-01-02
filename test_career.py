@@ -69,10 +69,10 @@ class Game:
             return []
         if self.page == "done":
             return [line("Mission Performances", 39, 462), line("Next", 1583, 1026)]
-        steps = {"In": ["Press to announce taxi to parking via radio"], "End of flight": ["Hold CTRL + SHIFT + E to", "complete shutdown procedure"], "Drive": ["Follow the taxi ribbon"], "Hidden": ["Press release parking brakes"],
+        steps = {"In": ["Press to announce taxi to parking via radio"], "End of flight": ["Hold CTRL + SHIFT + E to", "complete shutdown procedure"], "Drive": ["Follow the taxi ribbon"], "Hidden": ["Press release parking brakes"], "turning": ["Wait for engine shutdown"],
                  "Preflight": ["Remove chocks", "Remove engine cover"], "Taxi": ["Press to request taxi clearance", "Press to acknowledge taxi clearance via radio", "Stop before holdshort line"],
                  "Takeoff": ["Press to request takeoff clearance via radio"]}[self.page]
-        rows = [line("@ Mission Steps", 1524, 75), line("Taxi" if self.page == "Hidden" else self.page, 1526, 112)] + [line(t, 1567, 150 + 50 * n) for n, t in enumerate(steps[self.steps_done:])]
+        rows = [line("@ Mission Steps", 1524, 75), line({"Hidden": "Taxi", "turning": "End of flight"}.get(self.page, self.page), 1526, 112)] + [line(t, 1567, 150 + 50 * n) for n, t in enumerate(steps[self.steps_done:])]
         return rows + ([line({"Preflight": "Hold +@to skip to Taxi", "Taxi": "Hold skip to takeoff", "In": "Hold skip to shutdown"}[self.page], 1527, 80 + 50 * len(rows))] if self.page in ("Preflight", "Taxi", "In") else [])
 
     def click(self, x, y):
@@ -201,6 +201,15 @@ done, g, ends, still = to_the_end("Drive")          # nothing offered: we drive 
 assert not done and not g.skipped and not ends
 done, g, ends, still = to_the_end("Hidden")         # the window with the radio covers the offer, as at Matsumoto
 assert done and g.skipped == ["Hidden"] and ends == ["End of flight"], (done, g.skipped, ends)
+
+for windy in (False, True):                          # the wind keeps the propeller turning, as at Miyakejima
+    g, _ = game(page="In")
+    calmed, said = [], []
+    if not windy:
+        poll, g.poll = g.poll, lambda: g.go("done") if g.page == "turning" and g.clock.now - g.changed > 20 else None
+    assert career.to_the_end(g, g, Steps(lambda: g.key(career.VK_RETURN), quiet), g.skip, lambda: g.go("turning") or True, lambda: None, said.append,
+                             calm=lambda: calmed.append(g.clock.now - g.changed) or g.go("done"))
+    assert len(calmed) == windy and g.page == "done" and said[-1] == "the mission is complete", (windy, calmed, g.page, said)
 
 # When is a step stuck?
 def read(steps, texts, times, start=0.0, phase="Climb"):

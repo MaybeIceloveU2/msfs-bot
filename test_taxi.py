@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import fly
 import taxi
-from pilot import State, clamp
+from pilot import State, clamp, wrap
 
 LAT, LON = 13.9, 100.6
 
@@ -305,6 +305,32 @@ def test_push():
     return ok
 
 
+def test_tug():
+    """The wind turns the stopped propeller: the tug takes us round and back onto the spot, and we stand across the wind."""
+    ok, worst, widest, longest = True, 0.0, 0.0, 0.0
+    for off in range(0, 360, 15):
+        wind, x, y, rate, speed, t, gone, near = 275.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 99.0
+        hdg, ends = wind + off, [(wind + side + more) % 360 for side in (90, -90) for more in (-20, -10, 0, 10, 20)]
+        while t < 120.0:
+            if round(t * 10) % 10 == 0:
+                aim = taxi.tug_way(-x, -y, hdg, ends)[2]
+            speed = min(1.2, speed + 0.05)
+            most = math.degrees(speed / taxi.TUG_TURN)
+            rate += (clamp(0.8 * wrap(aim - hdg), -most, most) - rate) * 0.15
+            hdg += rate * 0.1
+            x, y = x - speed * 0.1 * math.sin(math.radians(hdg)), y - speed * 0.1 * math.cos(math.radians(hdg))
+            t, gone, here = t + 0.1, gone + speed * 0.1, math.hypot(x, y)
+            widest = max(widest, here)
+            if gone > 10.0 and min(abs(wrap(hdg - h)) for h in ends) < 15.0:
+                if here < 1.5 or here < 5.0 and here > near + 0.3:
+                    break
+                near = min(near, here)
+        worst, longest = max(worst, here), max(longest, t)
+        ok = ok and here < 3.0 and t < 110.0 and widest < 40.0
+    print("ok  " if ok else "FAIL", f"round with the tug from 24 headings: at most {worst:.1f} m off the spot, {widest:.0f} m away on the way, {longest:.0f} s")
+    return ok
+
+
 def test_sizes():
     """A tractor we know needs less room than a vehicle nobody told us about; an aircraft goes by its wing span."""
     g = taxi.ground_from(dict(lat=33.0, lon=130.0, runways=[]), dict(lat=33.0, lon=130.0, points=[], paths=[], parking=[], holds=[]))
@@ -557,4 +583,4 @@ if __name__ == "__main__":
     test_planned_spot()
     test_light()
     test_big()
-    sys.exit(not test_lines() or not test_stands_at_the_line() or not test_push() or main())
+    sys.exit(not test_lines() or not test_stands_at_the_line() or not test_push() or not test_tug() or main())

@@ -363,10 +363,12 @@ def to_the_runway(sim, reader, click, key, skip, log=print, patience=300.0):
     raise Trouble("the game does not get us to the runway")
 
 
-def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=60.0, patience=150.0):
+def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=60.0, patience=150.0, calm=None):
     """Clear of the runway: skip to the stand and shut the aircraft down, as the last Mission Steps want it. False if the
-    game does not offer that, and we have to drive there. steps: those of the flight; end: holds CTRL + SHIFT + E."""
+    game does not offer that, and we have to drive there. steps: those of the flight; end: holds CTRL + SHIFT + E;
+    calm: what to do if the engine, once off, does not come to rest."""
     began, seen, acted, tries, moved, ended = time.monotonic(), 0, -99.0, 0, False, False
+    turning = None
     steps.landed = True
     while time.monotonic() - began < (patience if moved else offered):
         sim.poll()
@@ -378,7 +380,15 @@ def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=60.0, pa
             continue
         seen, lines, _ = reader.latest
         steps.step(lines, now)
-        if ended and not steps.shutdown and panel(lines) or any(re.fullmatch(r"\W*(Mission Performances|Next)\W*", l["text"], re.I) for l in lines):
+        found = panel(lines)
+        waits = found and any(re.search(r"engine\s*shut|to\s*parking", t, re.I) for t, _ in found[1])
+        if ended and waits:
+            turning = turning or now
+            if calm and now - turning > 30.0:
+                calm()
+                calm, began = None, time.monotonic()
+            continue
+        if ended and not steps.shutdown and found or any(re.fullmatch(r"\W*(Mission Performances|Next)\W*", l["text"], re.I) for l in lines):
             log("the mission is complete")
             return True
         if now - acted < 12.0 or tries >= 6:
@@ -392,7 +402,7 @@ def to_the_end(sim, reader, steps, skip, end, still, log=print, offered=60.0, pa
               ) and (not steps.waiting(now, 12.0) or now - began > 15.0) and skip():      # "cancel IFR" may stay open for good
             acted, tries, moved = now, tries + 1, True
             log("  bot: holding ALT+N to skip to the shutdown")
-    return False
+    return ended
 
 
 def credits(text):

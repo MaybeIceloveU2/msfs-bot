@@ -37,7 +37,7 @@ RUNWAYS = {"07L": (13.9, 100.6, 70.0), "07R": (*at(300, 1500), 70.0), "25R": (*a
 
 class FakeSim:
     def __init__(self, human_at=None, dead_elevator=False, restart_at=None, fade=True, clear_at=0.0,
-                 altitude=None, land_on=None, quick=False, talk=(), stick_noise=False, ap="works", gps=(), aloft=None, rotor=None, van=0, key_works=True, taxi_service=False, airport_list=False, cold=None, starts=True, lights=(), icy=False, **plane):
+                 altitude=None, land_on=None, quick=False, talk=(), stick_noise=False, ap="works", gps=(), aloft=None, rotor=None, van=0, stuck=False, key_works=True, taxi_service=False, airport_list=False, cold=None, starts=True, lights=(), icy=False, **plane):
         # Parked as in the game: a little off the centreline, nose a few degrees off the runway.
         lat, lon = at(22, 2.4)
         nose = 74.4
@@ -49,6 +49,7 @@ class FakeSim:
         self.out_asked = self.off_asked = None      # when the bot asked for the way out, and for the take-off
         self.clear_at, self.altitude, self.land_on, self.talk = clear_at, altitude, land_on, list(talk)
         self.burning, self.map_asked = not cold, 0
+        self.stuck = stuck          # two cars that stand at our nose and tail but seem to drive
         self.van, self.van_at, self.began = van, None, (lat, lon)      # stops in front of us on the way out, for so many seconds
         self.rotor = rotor          # (from, to, m along the runway; up to this height, m; deg/s): air that rolls us over
         self.avionics = {f"ELECTRICAL_LINE_AVIONICS_BUS_{n}_TO_PWR_BUS_DISTRIB": 0.0 for n in (1, 2)}
@@ -166,6 +167,8 @@ class FakeSim:
             if self.van and not self.van_at and gone > 60:
                 h = math.radians(self.plane.hdg)
                 self.van_at = self.clock, self.plane.lat + 25 * math.cos(h) / 111132, self.plane.lon + 25 * math.sin(h) / 108000
+            if self.stuck:
+                cars += [(*at(60 + r, -67 + f), 20.0, 0.0) for f, r in ((-14, 5), (12, -2))]
             if self.van_at and self.clock < self.van_at[0] + self.van:
                 cars.append((*self.van_at[1:], 0.0, 0.0))
             self.around = {2: [(self.plane.lat, self.plane.lon, 0.0, 52.0)], 5: cars}
@@ -637,6 +640,8 @@ CASES = {
                                      lambda s, p: s.van_at and "looking for another way" in s.log),
     "from the hold line": ({"cold": "own way", "land_on": (0, "03L"), "lat": at(60, -67)[0], "lon": at(60, -67)[1], "hdg": 160.0},
                            {"mission": []}, LANDED, lambda s, p: s.out_asked is None and s.off_asked and s.pushed == 0),
+    "from the hold line, cars in the way": ({"cold": "own way", "land_on": (0, "03L"), "lat": at(60, -67)[0], "lon": at(60, -67)[1], "hdg": 160.0, "stuck": True},
+                                            {"mission": []}, LANDED, lambda s, p: s.off_asked and "not counting them" in s.log),
     "from parking, no radio": ({"cold": "no radio", "land_on": (0, "03L")}, {"talk": False, "mission": []}, LANDED, lambda s, p: s.out_asked is None),
     "engine does not start": ({"cold": "own way", "starts": False}, {}, "the engine does not start", None),
     "human grabs the stick": ({"human_at": 60}, {}, "moved by someone else", None),

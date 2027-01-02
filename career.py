@@ -80,6 +80,8 @@ class Round:
         # On the way to Shenyang ATC gave the IFR clearance while we skipped. After that no Enter could answer it.
         if now - self.quiet < self.QUIET:
             return
+        if getattr(skip, "kept_out", False):    # another window was in front of the game: that was no try
+            skip.kept_out, self.skips = False, max(0, self.skips - 1)
         if (self.skipped or self.skips >= 3 or now - self.asked < 40.0 or state.on_ground
                 or state.agl < 1500 or state.ias < pilot.ac.approach + 10 or abs(state.bank) > 15 or pilot.phase not in ("CLIMB", "CIRCUIT", "CRUISE")):
             return

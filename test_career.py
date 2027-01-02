@@ -248,6 +248,16 @@ r, pressed = Round(), []
 for n in range(200):
     r.watch(state(t=500.0 + n, lat=19.0 + 0.001 * n), pilot(), offered, lambda: pressed.append(n) or True, 1000.0 + n, quiet)
 assert pressed == [20, 60, 100]                                                         # not for ever
+class Hidden:                                                                            # Task Manager lay over the game: that is no try
+    kept_out, pressed = False, []
+    def __call__(self):
+        self.pressed.append(n)
+        self.kept_out = n < 300
+        return True
+r, hidden = Round(), Hidden()
+for n in range(600):
+    r.watch(state(t=500.0 + n, lat=19.0 + 0.001 * n), pilot(), offered, hidden, 1000.0 + n, quiet)
+assert hidden.pressed == [20 + 40 * k for k in range(10)], hidden.pressed
 try:
     r.watch(state(t=702.0, lat=20.9), pilot(), offered, lambda: 1 / 0, 1202.0, quiet)
     raise SystemExit("did not notice that the game had moved us")

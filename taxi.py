@@ -46,7 +46,7 @@ class Ground:
     runways: list = field(default_factory=list)     # [(x, y, heading, length, width)], x and y of the middle
     holds: list = field(default_factory=list)       # numbers of the nodes where one waits before a runway
     enough: float = 800.0                           # m of runway ahead that we want for a take-off
-    no_cars: bool = False                           # parked vehicles do not count: in the game they are only decoration
+    no_cars: bool = False                           # service vehicles do not count: in the game they are only decoration
 
     def xy(self, lat, lon):
         return (lon - self.lon) * 111320.0 * math.cos(math.radians(self.lat)), (lat - self.lat) * 111132.0

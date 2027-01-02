@@ -407,7 +407,7 @@ class Pilot:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: too low over the hills here")
         if abs(alt - self.pattern_alt) < 50:
             return
-        if self.m.short and self.m.destination and alt > self.pattern_alt:      # the centre still believes in the climb before the Career's skip
+        if self.m.short and self.m.destination and alt > self.pattern_alt and alt - self.alt0 > 3000.0:      # the centre still believes in the climb before the Career's skip
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: this close we do not climb again")
         self._ordered = True
         self.log(f"  flying ATC's altitude, {alt:.0f} ft")

@@ -234,6 +234,7 @@ class GameKey:
     def __init__(self, vk, log=print):
         self.vk, self.log = vk, log
         self.pressed = 0        # presses that reached the game's window
+        self.kept_out = False   # the last one did not
         self._thread = None
 
     def __call__(self):
@@ -260,6 +261,7 @@ class GameKey:
                 time.sleep(0.05)
             before = user.GetForegroundWindow()
             if not bring_game_forward():
+                self.kept_out = True
                 self.log(f"  bot: Windows kept the game in the background, {self.WITHOUT}; click the game window")
                 return
             time.sleep(self.SETTLE)

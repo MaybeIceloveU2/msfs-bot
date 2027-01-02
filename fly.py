@@ -1282,8 +1282,26 @@ def way_to_runway(sim, radio, lat, lon, hdg, span, ask=None):
         except taxi.NoWay as e:
             print(f"  {e}; looking for another")
     print(f"the game gives no taxi route; finding our own to runway {name}")
-    way = taxi.way_out(ground, here, hdg, span, runway, things, anywhere=False)
+    way = way_past_cars(ground, here, hdg, span, runway, things, anywhere=False)
     return ground, runway, taxi.until_hold(ground, way, runway, span=span)
+
+
+def passes(thing):
+    return thing.car and thing.speed > 1.0
+
+
+def way_past_cars(ground, here, hdg, span, runway, things, anywhere=True):
+    """taxi.way_out(). If only driving service cars are in the way, as if they were not there: in the game they are decoration
+    (at Aligarh two were at our nose and tail at the hold line, and the bot gave up)."""
+    try:
+        return taxi.way_out(ground, here, hdg, span, runway, things, anywhere)
+    except taxi.NoWay:
+        if not any(passes(t) for t in things):
+            raise
+    way = taxi.way_out(ground, here, hdg, span, runway, [t for t in things if not passes(t)], anywhere)
+    print("  only service cars that drive are in the way: not counting them")
+    ground.no_cars = True
+    return way
 
 
 def make_room(sim, cockpit, radio, lock, state):
@@ -1296,11 +1314,14 @@ def make_room(sim, cockpit, radio, lock, state):
         runway = taxi.take_off_end(airport, ground, taxi.planned_runway(sim.saved_state(), code), wind)[1]
         with_tailwind(ground, runway, wind, airport)
         metres = taxi.push_distance(ground, ground.xy(state.lat, state.lon), state.hdg, cockpit.info["span"], runway, things)
+        if metres is None and taxi.push_distance(ground, ground.xy(state.lat, state.lon), state.hdg, cockpit.info["span"], runway,
+                                                 [t for t in things if not passes(t)]) == 0:
+            metres = 0
         if metres == 0:
             here = ground.xy(state.lat, state.lon)
             try:
-                taxi.until_hold(ground, taxi.way_out(ground, here, state.hdg, cockpit.info["span"], runway, things,
-                                                     anywhere=False), runway, span=cockpit.info["span"])
+                taxi.until_hold(ground, way_past_cars(ground, here, state.hdg, cockpit.info["span"], runway, things,
+                                                      anywhere=False), runway, span=cockpit.info["span"])
             except taxi.AtRunway:
                 radio.departure, radio.ground = sim.stations(code, 6), sim.stations(code, 5)
                 done = taxi.Taxi(ground, [here, (here[0] + 1.0, here[1])], taxi.Spot(*here, taxi.HOLD, 0.0, 0.0, ""), cockpit.info["span"])
@@ -1353,7 +1374,7 @@ def next_step_out(sim, cockpit, pilot, radio, lock, talk, state, done, career_ro
         sim.look_around(5000)
         things = taxi.things_around(done.ground, sim.around, state.lat, state.lon)
         try:
-            way = taxi.way_out(done.ground, done.ground.xy(state.lat, state.lon), state.hdg, cockpit.info["span"],
+            way = way_past_cars(done.ground, done.ground.xy(state.lat, state.lon), state.hdg, cockpit.info["span"],
                                done.runway, things)
         except taxi.NoWay as e:
             print("staying here:", e)
@@ -1485,7 +1506,8 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 driver.hold = radio.hold
                 driver.things = taxi.things_around(driver.ground, sim.around, state.lat, state.lon, math.hypot(state.ve, state.vn))
                 if driver.ground.no_cars:
-                    driver.things = [t for t in driver.things if not t.car or t.speed > 1.0]
+                    # Not even those that seem to drive: at Aligarh two stood still and the game gave them 20 kt for minutes.
+                    driver.things = [t for t in driver.things if not t.car]
                 if time.monotonic() - looked > 1.0:
                     looked = time.monotonic()
                     sim.look_around(6000)

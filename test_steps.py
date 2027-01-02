@@ -146,4 +146,11 @@ steps.low = True
 for n in range(5):      # landed: that step is gone, and the tower may have its answer
     steps.step([TITLE, line("Landing", 112, 1526), line("Press to contact tower via radio", 146), line("Reduce speed", 200)], 60.0 + n)
 assert len(pressed) == 2, pressed
+# After a clearance for the route the game may have drawn another one. The one for the take-off has nothing to do with it.
+for text, route in (("ress to acknowledge IF; Clearance via radio", True), ("Press to acknowledge takeoff clearance via radio", False),
+                    ("Press to acknowledge handoff and contact new center via radio", False)):
+    steps = Steps(lambda: True, lambda *_: None)
+    for n in range(3):
+        steps.step([TITLE, line("Climb", 112, 1526), line(text, 146), line("Climb to 3050m", 200)], 10.0 + n)
+    assert (steps.cleared is not None) == route, text
 print("mission steps: all passed")

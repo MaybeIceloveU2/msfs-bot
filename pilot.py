@@ -407,7 +407,9 @@ class Pilot:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: too low over the hills here")
         if abs(alt - self.pattern_alt) < 50:
             return
-        if self.m.short and self.m.destination and alt > self.pattern_alt and alt - self.alt0 > 3000.0:      # the centre still believes in the climb before the Career's skip
+        # The centre still believes in the climb before the Career's skip. At Hamamatsu it sent us back up to 2,100 ft each time
+        # we came down for the last turn, which meant one circle after the other; the landing is what the mission waits for.
+        if self.m.short and self.m.destination and alt > self.pattern_alt:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: this close we do not climb again")
         self._ordered = True
         self.log(f"  flying ATC's altitude, {alt:.0f} ft")
@@ -559,6 +561,24 @@ class Pilot:
             self.log("  over the airport first; landing when ATC allows it")
         self._rejoin(s)
         self.log(f"  on the way to the destination, {math.hypot(*self._to_xy(s.lat, s.lon)) / 1000:.0f} km")
+
+    def new_route(self, points, limits=()):
+        """ATC has cleared us along another route than the one we left with. True if we now fly that one. At Chofu, which
+        one leaves without a flight plan, the game drew the way round Tokyo only after the clearance in the air."""
+        here = self._last
+        if not (points and here and self._arriving and self._via) or self.go_arounds or self._vector or self.phase != "CIRCUIT":
+            return False
+        known = [self._to_xy(*p) for p in self.m.waypoints]
+        way = [self._to_xy(*p) for p in points]
+        if all(any(math.dist(a, b) < 500.0 for b in known) for a in way):
+            return False
+        ends = [p for p in self._via if p not in known]        # over the airport, or along its runway
+        self.m.waypoints, self.m.limits = list(points), list(limits)
+        self._limits = dict(zip(way, limits)) if len(limits) == len(way) else {}
+        self._via = way + ends
+        self._rejoin(here)
+        self.log(f"  a new route from ATC, {len(way)} points: following that one")
+        return True
 
     def _clear_of_hills(self):
         """(highest ground seen, the lowest altitude to fly over it), ft. Not so far above low hills: with 2,000 ft

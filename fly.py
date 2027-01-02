@@ -762,6 +762,17 @@ def go_on(until, only_there=False):
         sim.close()
 
 
+def follow_clearance(sim, pilot, state):
+    """Read the game's route again after a clearance in the air, and fly it if it is another one."""
+    goal, text = pilot.m.destination, sim.saved_state()
+    points = game_plan.full_route(text, goal) if text and goal else []
+    if not points:
+        return False
+    _, limits = game_plan.limits(text, goal)
+    left = game_plan.still_ahead(points, (state.lat, state.lon), state.lat, state.lon, (goal.lat, goal.lon))
+    return pilot.new_route(left, limits[len(limits) - len(left):])
+
+
 def begin_career(sim, career_round):
     """The Career on the ground: the mission's page, the walk around, the taxi. True if we may go on and fly."""
     if career_round.skipped:
@@ -772,7 +783,7 @@ def begin_career(sim, career_round):
     try:
         if flying:          # or only the game's menu: on the page of the mission to Rheine it said the same
             page.look()
-            if not (page.spot("fly", 0.8) and page.spot("m?anage aircraft")):
+            if not (page.spot("fly", 0.8) and page.spot("m?anage aircra(?:ft?)?")):
                 return True
         if career.look_after(page):
             time.sleep(10.0)
@@ -1534,9 +1545,13 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
                 pilot.follow_through(cockpit.raw["elevator"], cockpit.raw["aileron"])
             if talk:
                 if radio.steps:
-                    radio.steps.low = driver is pilot and state.agl < 500.0 and pilot.phase in ("FINAL", "FLARE", "ROLLOUT")
+                    radio.steps.low = driver is pilot and state.agl < 150.0 and pilot.phase in ("FINAL", "FLARE", "ROLLOUT")
                 radio.step(pilot, time.monotonic())
             if career_round and talk:
+                if driver is pilot and radio.steps and radio.steps.cleared and time.monotonic() > radio.steps.cleared + 8.0 and pilot.on_autopilot:
+                    radio.steps.cleared = None
+                    if not career_round.skipped:
+                        follow_clearance(sim, pilot, state)
                 if driver is pilot:
                     career_round.watch(state, pilot, radio.steps, skip, time.monotonic())
                 mind_the_steps(radio, career_round, flying=not state.on_ground)

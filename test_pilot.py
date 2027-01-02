@@ -139,6 +139,24 @@ def new_altitude():
     return "new altitude on downwind", True, f"{far:.0f} m left to the final, the shortest is {direct:.0f}", []
 
 
+def new_route():
+    """A clearance in the air with another route than the one we left with: its points, in its order, and nothing twice."""
+    plane = Plane(**PC12, airborne=(3500, 120), hdg=230.0)
+    lat, lon = plane.lat, plane.lon
+    goal = Runway(lat - 0.9, lon - 1.7, 270.0, plane.field, 2500.0, 300.0)
+    old, new = [(lat - 0.6, lon - 0.6), (lat - 0.8, lon - 1.3)], [(lat + 0.03, lon + 0.15), (lat - 0.1, lon + 0.16)]
+    said = []
+    pilot = Pilot(Aircraft(60, 74.5, flap_notches=3, climb=130.0, turboprop=True), Mission(destination=goal, waypoints=list(old), land=True), log=said.append)
+    for _ in range(3):
+        plane.step(pilot.update(plane.state()), 1 / 120)
+    same = pilot.new_route(list(old))
+    done, again = pilot.new_route(new + old, [(0.0, 0.0)] * 4), pilot.new_route(new + old, [(0.0, 0.0)] * 4)
+    here, first, way = plane.state(), pilot._legs[0][1], [pilot._to_xy(*p) for p in new + old]
+    ok = not same and done and not again and pilot._via == way[:len(pilot._via)] and math.dist(first, way[0]) < 1.0
+    return "new route from ATC", ok, f"{len(pilot._via)} points, first leg {math.dist(pilot._to_xy(here.lat, here.lon), first) / 1000:.0f} km" if ok else \
+        f"{same} {done} {again} first {first} of {way}, via {pilot._via}", said
+
+
 def main():
     names = [a for a in sys.argv[1:] if a != "-v"]
     if "-v" in sys.argv:
@@ -148,7 +166,7 @@ def main():
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
             results = list(pool.map(fly, names or CASES))
     if not names:
-        results.append(new_altitude())
+        results += [new_altitude(), new_route()]
     failed = 0
     for name, ok, text, log in results:
         print(f"{'ok  ' if ok else 'FAIL'} {name:24} {text}")

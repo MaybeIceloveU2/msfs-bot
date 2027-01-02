@@ -31,6 +31,8 @@ PHASE = re.compile(r"\W*(Preflight|Taxi|Take-?off|Climb|Cruise|Descent|Approach|
 CLIMB = re.compile(r"\W*(?:climb to|reach)\s*(\d{1,5}(?:[.,]\d)?)\s*(k)?m\b", re.I)       # "Climb to 4550m", "Reach 8km"
 SKIP = re.compile(r"skipto(taxi|takeoff|descent|shutdown)")
 SHUTDOWN = re.compile(r"complete\s*shut\s*down", re.I)
+# "Press Enter to acknowledge IFR Clearance via radio", but not the one for the take-off or the landing.
+CLEARED = re.compile(r"acknowledge\b(?!.*(?:take-?off|landing)).*\bclearance\b", re.I)
 
 
 def for_enter(text):
@@ -91,6 +93,7 @@ class Steps:
         self._skip = (None, 0)                  # where ALT+N would take us, and for how many readings in a row
         self.landed = False     # "Taxi" comes twice in a mission
         self.low = False        # just above the runway, or rolling along it
+        self.cleared = None     # when we last answered a route clearance: the game may have drawn another route since
         self._climb = (0.0, 0)  # ft the mission wants us to climb to, and for how many readings
         self._off = 0           # readings in a row with the last step, to shut everything down
         self._open = False      # a step for Enter, or one that has us wait, is still open
@@ -209,6 +212,8 @@ class Steps:
             if self.press():
                 self._asked[key] = (tries + 1, now)
                 self.pressed = now
+                if CLEARED.search(text):
+                    self.cleared = now
                 self.log(f"  bot: pressed Enter for: {text}")
             return
 

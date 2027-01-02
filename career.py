@@ -161,7 +161,7 @@ def look_after(page, log=print):
         if n >= 6 and time.monotonic() > _taken + 120.0:
             return False
         page.look()
-        manage = page.spot("m?anage aircraft") or (n > 1 and _below_the_name(page))
+        manage = page.spot("m?anage aircra(?:ft?)?") or (n > 1 and _below_the_name(page))
         if page.spot("fly", 0.8) and manage:
             break
         if panel(page.lines):

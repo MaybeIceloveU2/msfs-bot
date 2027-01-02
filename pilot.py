@@ -799,7 +799,10 @@ class Pilot:
             self._throttle(dt, 1.0)
             self._thr_int = clamp(self.out.throttle - 0.15, 0.0, 1.0)
             accel = (s.ias - self._last.ias) / dt
-            wanted = clamp((s.ias - self.ac.climb) * 90.0 + 60.0 * clamp(accel, -4, 4) + 700.0, 100.0, 2500.0)
+            # Near the ground height comes before speed: a PC-12 levelled off at 60 ft to speed up, and flew into the trees.
+            near = clamp((1000.0 - s.agl) / 500.0, 0.0, 1.0)
+            least = clamp(80.0 * (s.ias - 1.2 * self.ac.vs1) + 60.0 * clamp(accel, -4, 0), 100.0, 1200.0) * near
+            wanted = clamp((s.ias - self.ac.climb) * 90.0 + 60.0 * clamp(accel, -4, 4) + 700.0, max(100.0, least), 2500.0)
             self._hold_vs(s, dt, wanted)
         else:
             self._hold_vs(s, dt, clamp(5.0 * err, -600.0, 600.0))

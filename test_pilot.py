@@ -21,6 +21,12 @@ GAME_CARAVAN = dict(CARAVAN, measured=dict(speed=102, elev=170, stiff=17.0, powe
                                            ail=335, pdamp=14.5), power=640e3, thrust=11000, engine_rate=0.11,
                     windmill=2.2, trim_step=0.02)
 
+# A heavy single with a climb speed far above the speed it lifts off with.
+PC12 = dict(vs0=60, vs1=74.5, mass=3900, area=25.8, power=890e3, thrust=15000, notches=3, lag=1.8)
+
+
+KNOWN = {"fast climber": dict(climb=130.0, turboprop=True)}         # what the pilot is told besides the stall speeds
+
 
 def wind(from_deg, kt):
     a = math.radians(from_deg)
@@ -56,6 +62,7 @@ CASES = {
     "near, headwind 15": (GAME_172, dict(wind=wind(70, 15)), dict(near=True)),
     "near, caravan": (GAME_CARAVAN, dict(wind=wind(30, 12), gust=0.8), dict(near=True)),
     "near, light aircraft right": (LIGHT, dict(wind=wind(160, 10)), dict(near=True, right_pattern=True)),
+    "fast climber": (PC12, {}, {}),
     "slow frame rate": (LIGHT, dict(wind=wind(110, 8)), {}),
 }
 
@@ -64,12 +71,13 @@ def fly(name, verbose=False):
     base, extra, mission = CASES[name]
     plane = Plane(**{**base, **extra})
     log = []
-    pilot = Pilot(Aircraft(base["vs0"], base["vs1"], flap_notches=base["notches"]),
+    pilot = Pilot(Aircraft(base["vs0"], base["vs1"], flap_notches=base["notches"], **KNOWN.get(name, {})),
                   Mission(**mission), log=print if verbose else log.append)
     every = 6 if name == "slow frame rate" else 2       # control at 20 or 60 Hz, physics at 120 Hz
     airborne = "airborne" in extra
     limit, worst_alt, step = (400 if airborne else 1500), 0.0, 0
     fastest = low = high = 0.0
+    climbing, weakest = 0.0, 9999.0     # ft/min between 60 and 300 ft, once the climb has settled
     pattern = plane.field + mission.get("pattern_height", 1000)
     controls = pilot.update(plane.state())
     while plane.t < limit and not pilot.result:
@@ -80,6 +88,9 @@ def fly(name, verbose=False):
             controls = pilot.update(plane.state())
         if not airborne and plane.ground and pilot.phase in ("CLIMB", "CIRCUIT", "FINAL"):
             return name, False, f"hit the ground in {pilot.phase}", log
+        climbing = climbing + 1 / 120 if pilot.phase == "CLIMB" and not pilot.go_arounds else 0.0
+        if climbing > 2.0 and plane.h < 90:
+            weakest = min(weakest, plane.state().vs)
         if pilot.phase in ("CLIMB", "CIRCUIT") and plane.h > 30:
             fastest = max(fastest, plane.v / KT / pilot.ac.pattern)
             if pilot.phase == "CIRCUIT" and len(pilot._legs) < 3 and not mission.get("cruise_alt"):
@@ -95,13 +106,13 @@ def fly(name, verbose=False):
     vs, x, y = pilot.touchdown
     _, stop_y = pilot._to_xy(plane.lat, plane.lon)
     ok = (vs > -400 and abs(y) < 8 and abs(stop_y) < 10 and 0 < x < 900
-          and plane.max_bank < 32 and plane.min_ratio > 1.05 and fastest < 1.2 and high < 150
+          and plane.max_bank < 32 and plane.min_ratio > 1.05 and fastest < 1.2 and high < 150 and weakest > 200
           # The small circuit comes down to 600 ft for the last turn, and saves a quarter of the time.
           and (plane.field + 450 < pattern + low < plane.field + 700 and plane.t < 540 if mission.get("near") else low > -150))
     return name, ok, (f"touchdown {vs:4.0f} ft/min, {x:3.0f} m along, {y:+.1f} m off centre, "
                       f"bank max {plane.max_bank:.0f}, slowest {plane.min_ratio:.2f} x stall, "
                       f"fastest {fastest:.2f} x circuit speed, height {low:+.0f}/{high:+.0f} ft, "
-                      f"{pilot.go_arounds} go-arounds, {plane.t / 60:.1f} min"), log
+                      f"weakest climb {weakest:.0f}, {pilot.go_arounds} go-arounds, {plane.t / 60:.1f} min"), log
 
 
 def main():

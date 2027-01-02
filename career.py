@@ -12,7 +12,7 @@ import inputs
 import preflight
 from steps import VK_RETURN, Steps, panel
 
-VK_ESCAPE, VK_SPACE, VK_PAGE_UP, VK_R, VK_MINUS = 0x1B, 0x20, 0x21, 0x52, 0x6D
+VK_ESCAPE, VK_SPACE, VK_PAGE_UP, VK_PAGE_DOWN, VK_R, VK_MINUS = 0x1B, 0x20, 0x21, 0x22, 0x52, 0x6D
 RUNWAY_OUT, RUNWAY_IN = 850.0, 1100.0   # m that a mission's airports must have for the Vision Jet, at sea level
 LIKE = {"I": "IL", "1": "IL", "0": "O", "5": "S", "8": "B", "Q": "QO"}
 VK_PLUS = 0x6B
@@ -47,6 +47,7 @@ class Round:
         self.asked = -99.0
         self.quiet = None       # since when the skip is offered and nobody wants an answer
         self.last = None
+        self.crashes = 0        # times the game has put us back in the air after one
         self.climb = 0.0        # ft, the last step "Climb to" that we followed
         self.level = None       # since when we fly level with that step still open
         self.higher = 0         # times we went higher for it
@@ -283,12 +284,16 @@ def _fill(page, needed, log):
         page.sleep(2.0)
         page.look()
     if have < want and (managing or page.press(MANAGE_FUEL)):
-        for _ in range(30):
-            page.key(VK_PAGE_UP)
+        key, level, idle = VK_PAGE_UP, have, 0
+        for _ in range(34):
+            page.key(key)
             page.look()
             more = patiently()      # unread, it went on to a full tank: 650 kg too heavy
             if not more or more[0] >= want:
                 break
+            idle, level = idle + 1 if more[0] <= level else 0, more[0]
+            if idle >= 2 and key == VK_PAGE_UP:     # with other aircraft PAGE DOWN is the one that fills, and PAGE UP did nothing
+                key = VK_PAGE_DOWN
         if page.press("refuel", 0.8) and not page.press("pay") and not page.spot(MANAGE_FUEL):   # an employer pays by itself
             raise Trouble("the fuel could not be paid")
         for _ in range(5):          # until the page shows it

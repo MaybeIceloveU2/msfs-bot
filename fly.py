@@ -974,6 +974,18 @@ def one_flight(args, career_round):
     return code
 
 
+def put_back(cockpit, patience=90.0):
+    """After a crash the Career puts the aircraft back in the air, with nobody flying it. True once it has."""
+    end = time.monotonic() + patience
+    while time.monotonic() < end:
+        try:
+            if cockpit.sample(0.5) and cockpit.raw["crashed"] == 0:
+                return True
+        except Restarted:       # its clock may start anew
+            return True
+    return False
+
+
 def other_end(runway):
     """The same runway, landed on from the other side: when the wind is behind us on the one the game wants."""
     a = math.radians(runway.heading)
@@ -1537,6 +1549,9 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             if not driver.on_autopilot:
                 cockpit.check_for_human(dt)
             if cockpit.raw["crashed"] > 0:
+                if career_round and career_round.crashes < 2 and put_back(cockpit):
+                    career_round.crashes += 1
+                    raise career.Again("the aircraft has crashed, and the game has put it back: flying on")
                 raise Handover("the aircraft has crashed")
             out.writerow([f"{state.t:.2f}", driver.phase] + [f"{getattr(state, k):.5g}" if k not in ("lat", "lon")
                          else f"{getattr(state, k):.6f}" for k in columns]

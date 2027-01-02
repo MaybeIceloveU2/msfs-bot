@@ -36,6 +36,7 @@ class Game:
     bright = False      # a button in front of a bright window cannot be read
     blind = False       # the figures cannot be read while filling up for the first time
     orders = True       # the check-up can be ordered
+    fills = career.VK_PAGE_UP       # the other one takes fuel out again, but not what was in the tank
     clipped = False     # the first letter of "Manage Fuel" is not read
     massless = False    # nor the whole weight once the fuel is paid
 
@@ -95,8 +96,8 @@ class Game:
         self.keys.append(vk)
         if vk == career.VK_ESCAPE:
             self.go("mission" if self.page in ("care", "fuel") else "menu")
-        elif vk == career.VK_PAGE_UP and self.page == "filling":
-            self.wish = min(907, self.wish + 49)
+        elif vk in (career.VK_PAGE_UP, career.VK_PAGE_DOWN) and self.page == "filling":
+            self.wish = min(907, self.wish + 49) if vk == self.fills else max(self.have, self.wish - 49)
         elif vk == career.VK_SPACE and self.page == "film":
             self.go("Taxi")
         elif vk == career.VK_RETURN and self.page == "Taxi" and self.page not in self.deaf and self.steps_done < 2:
@@ -150,6 +151,9 @@ for have, red, least, most in ((360, False, 540, 600), (360, True, 540, 600), (6
     g, page = game(have=have, needed=450, red=red)
     g.massless = "always"
     assert career.look_after(page, quiet) and g.page == "Preflight" and least <= g.have <= most, (have, red, g.page, g.paid, g.have)
+g, page = game(have=360, needed=450)
+g.fills = career.VK_PAGE_DOWN
+assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"] and 640 <= g.have <= 730, (g.page, g.paid, g.have)
 g, page = game(have=360, needed=450)
 g.clipped = True
 assert career.look_after(page, quiet) and g.page == "Preflight" and g.paid == ["fuel"] and g.have >= 640, (g.page, g.paid, g.have)
@@ -415,5 +419,25 @@ assert career.failed((1, page, (1920, 1080))) == "You crashed your aircraft." an
 for text, codes in (("RJSC o", ["RJSC"]), ("o RJAF", ["RJAF"]), ("RJSC o o RJAF", ["RJSC", "RJAF"]), ("Z NAA o", ["ZNAA"]), ("o Z YUH", ["ZYUH"]), ("Z NAA O", ["ZNAA"]), ("zswz", ["ZSWZ"]), ("o zSWZ", ["ZSWZ"]), ("RCYU o", ["RCYU"]), ("O", []), ("Runway03 @", []), ("Departure", []),
                     ("Mission Schedule", []), ("Runway 21 @", []), ("4 Runway 03R Z", []), ("Runway 03R 4", []), ("Runway 03R", []), ("KX2 o", []), ("", [])):
     assert career.airports(text) == codes, (text, career.airports(text))
+
+# After a crash: wait until the game has put the aircraft back.
+import fly
+
+
+class Wreck:
+    def __init__(self, back, anew=False):
+        self.raw, self.n, self.back, self.anew = dict(crashed=1.0), 0, back, anew
+
+    def sample(self, timeout):
+        self.n += 1
+        fly.time.now += timeout
+        if self.n == self.back and self.anew:
+            raise fly.Restarted("the flight was restarted")
+        self.raw = dict(crashed=float(not self.back or self.n < self.back))
+        return True
+
+
+fly.time = types.SimpleNamespace(now=0.0, monotonic=lambda: fly.time.now)
+assert fly.put_back(Wreck(20)) and fly.put_back(Wreck(20, anew=True)) and not fly.put_back(Wreck(0))
 
 print("career: all passed")

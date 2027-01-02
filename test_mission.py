@@ -1,4 +1,5 @@
 """Checks for reading the game's flight plan, and for the radio key. Needs no game."""
+import math
 import os
 import tempfile
 import time
@@ -55,6 +56,13 @@ assert mission.runway_at(lit, (3, 1), (13.68, 100.75))[1].papi == (400.0, 3.0) a
 r = mission.runway_at(lit, (21, 1), (13.68, 100.75))[1]
 assert abs(mission.papi_of(lit, r)[0] - 520.0) < 1 and mission.papi_of(lit, r)[1] == 3.2
 assert mission.papi_of(lit, mission.runway_at(lit, (21, 2), (13.68, 100.75))[1]) == () == mission.papi_of(VTBD, r)
+# Standing 6 m before the start of 03L, where the game says that we are not on a runway; not from the side, nor looking away.
+start = mission.runway_at(VTBD, (3, 1), (13.68, 100.75))[1]
+before = lambda m: (start.lat - m * math.cos(math.radians(start.heading)) / 111132.0,
+                    start.lon - m * math.sin(math.radians(start.heading)) / (111320.0 * math.cos(math.radians(start.lat))))
+assert mission.standing_at(VTBD, *before(6), 29.0) == start
+assert mission.standing_at(VTBD, *before(6), 120.0) is None and mission.standing_at(VTBD, *before(90), 29.0) is None
+assert mission.standing_at(VTBD, start.lat, start.lon + 0.0005, 29.0) is None
 print("ok   flight plan checks")
 
 

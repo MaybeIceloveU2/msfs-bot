@@ -426,7 +426,8 @@ def failed(latest):
 
 def at_headquarters(page):
     page.look()
-    return bool(page.spot("missions", 0.5) and page.spot("certification", 0.5))
+    # Read as "Certificatio" and "Specializatio" after Kunming: the bot stood there and waited for the page it was on.
+    return bool(page.spot("missions", 0.5) and page.spot(r"(?:certificat|specializat)\w*", 0.5))
 
 
 def back_to_headquarters(page):

@@ -153,4 +153,15 @@ for text, route in (("ress to acknowledge IF; Clearance via radio", True), ("Pre
     for n in range(3):
         steps.step([TITLE, line("Climb", 112, 1526), line(text, 146), line("Climb to 3050m", 200)], 10.0 + n)
     assert (steps.cleared is not None) == route, text
+# The screen reader runs words together, and the jet stayed at 4,000 ft under an open "Climb to 1500m".
+for text in ("Climb to 1500m", "Climbto 1500m", "Climb t0 1500m", "Reach 1500m"):
+    steps = Steps(lambda: True, lambda *_: None)
+    for n in range(3):
+        steps.step([TITLE, line("Climb", 112, 1526), line(text, 146)], 10.0 + n)
+    assert abs(steps.climb - 1500 / 0.3048) < 1, (text, steps.climb)
+# "control" was taken for the key beside Enter: nobody called the centre after the take-off from ZUYI.
+import steps as module
+for text, wanted in (("Press to contact the new control agent via radio", True), ("Press to contact the control tower via radio", True),
+                     ("Press Control + E to shut down", False), ("Press CTRL + SHIFT + E to confirm", False), ("Press to retract gears", False)):
+    assert module.for_enter(text) == wanted, text
 print("mission steps: all passed")

@@ -13,7 +13,7 @@ import atc
 import fly as bot
 from flight_model import Plane
 from jet import Jet, JetPilot
-from pilot import Aircraft, KT, Mission, Pilot
+from pilot import Aircraft, KT, Mission, Pilot, State
 from test_jet import GAME_737, JetPlane
 from test_pilot import GAME_CARAVAN, wind
 
@@ -208,7 +208,19 @@ def sums():
     return "the formula", True, "agrees with the real landings", []
 
 
+def orders():
+    """Kunming lies at 6,100 ft: an order to climb to 5,000 ft on the way there is flown, one to come down below the field is not."""
+    for now, told, flown in ((4000.0, 5000.0, True), (9000.0, 5000.0, False), (9000.0, 8000.0, True)):
+        pilot = Pilot(Aircraft(58, 78), Mission(destination=runway(1600), land=True), log=lambda _: None)
+        pilot.airborne_start, pilot.phase, pilot.alt0, pilot.pattern_alt = False, "CIRCUIT", 6107.0, now
+        pilot._last = State(0.0, LAT, LON, now, 3000.0, 0.0, 0.0, 70.0, 150.0, 150.0, 0.0, 70.0, 25.0, False)
+        pilot._clear_of_hills = lambda: (None, 0.0)
+        pilot.assign_altitude(told)
+        assert (pilot.pattern_alt == told) == flown, (now, told, pilot.pattern_alt)
+
+
 def main():
+    orders()
     names = [a for a in sys.argv[1:] if a != "-v"]
     if "-v" in sys.argv:
         results = [fly(n, True) for n in names or CASES]

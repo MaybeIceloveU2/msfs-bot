@@ -882,6 +882,8 @@ def one_flight(args, career_round):
         info = read_info(sim)
         if info["on_ground"] and not info["on_runway"] and last_runway(info["lat"], info["lon"], info["hdg"]):
             info["on_runway"] = 1.0         # at Don Mueang the game said no in the middle of 03L
+        if args.career and info["on_ground"] and not info["on_runway"] and at_the_start(sim, info):
+            info["on_runway"] = 1.0
         if args.career and info["on_ground"] and info["on_runway"]:
             course = runway_course(sim, info)
             if course is not None and abs(wrap(course - info["hdg"])) > 30:
@@ -1097,6 +1099,19 @@ def last_runway(lat, lon, hdg):
     if abs(right) < 20 and -50 < along < runway.length and abs(wrap(runway.heading - hdg)) < 20:
         return runway, along, right
     return None
+
+
+def at_the_start(sim, info):
+    """Do we stand at the start of a runway of the airport the game's plan begins at? find_runway then uses it."""
+    try:
+        airport = sim.airport(game_plan.read_plan(game_plan.newest_plan()).departure)
+    except game_plan.NoPlan:
+        return False
+    runway = airport and game_plan.standing_at(airport, info["lat"], info["lon"], info["hdg"])
+    if runway:
+        print("standing at the very start of the runway")
+        remember(runway)
+    return bool(runway)
 
 
 def find_runway(radio, state):

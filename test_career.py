@@ -410,6 +410,11 @@ for here in (True, False):
     assert career.headquarters(page, quiet) == 179905 and g.page == "hq"
     assert career.next_mission(page, g.airport, log=quiet) and g.page == "hangar" and "7,170 cr." in g.done
     assert not any("Commodity" in (d or "") for d in g.done) and g.only, g.done         # no cargo
+# The reader cut the words short at the headquarters after Kunming, and the bot never saw that it was there.
+for words, there in ((("Missions", "Certificatio"), True), (("Missions", "Specializatio"), True), (("Missions", "Companies"), False), (("Certification",), False)):
+    page = Screen(None, None, None)
+    page.lines, page.look = [line(w, 63, 725) for w in words], lambda: None
+    assert career.at_headquarters(page) == there, words
 g, page = menu()
 g.rows = [("VIP Charter #TAH1111 - Far", 236000, "VVFA", 40000), ("VIP Charter #TAH2222 - Near", 225000, "VVPO", 7170), ("VIP Charter #TAH3333 - Low", 100000, "VVPO", 0)]
 career.headquarters(page, quiet)

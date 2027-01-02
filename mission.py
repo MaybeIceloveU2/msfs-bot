@@ -179,6 +179,20 @@ def runway_at(airport, end, where_from):
     return name_of(e), runway
 
 
+def standing_at(airport, lat, lon, hdg):
+    """The Runway whose start we stand at, looking along it, or None. Career put the jet 6 m before the start of
+    Chongqing's 03L, and the game said that it was not on a runway."""
+    for r in airport["runways"]:
+        for e in r["ends"]:
+            runway = runway_at({**airport, "runways": [r]}, e, (lat, lon))[1]
+            h = math.radians(runway.heading)
+            n, x = (lat - runway.lat) * 111132.0, (lon - runway.lon) * 111320.0 * math.cos(math.radians(lat))
+            along, right = n * math.cos(h) + x * math.sin(h), x * math.cos(h) - n * math.sin(h)
+            if -60.0 < along < 100.0 and abs(right) < r["width"] / 2 and abs((runway.heading - hdg + 180.0) % 360.0 - 180.0) < 20.0:
+                return runway
+    return None
+
+
 def load(sim, lat, lon, on_ground, path=None):
     """(Plan, runway name, Runway) for the flight in the game now."""
     plan = read_plan(path or newest_plan())

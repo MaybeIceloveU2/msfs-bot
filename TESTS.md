@@ -12,12 +12,12 @@ Run with `python test_<name>.py`. All twelve were run on 2027-01-02 and passed.
 | `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit, an engine that takes over when slow, an autopilot that weaves in the wind | 41 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, service cars in the way, faults, ice protection | 64 | PASS |
 | `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, lining up when already on a crossing runway, leaving the runway when no stand will do, not braking for our own echo, round with the tug out of the wind | 25 | PASS |
-| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip, grass runways, a tailwind that drops low down, landing short because of a tailwind | 24 | PASS |
+| `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip, grass runways, a tailwind that drops low down, landing short because of a tailwind, orders to climb on the way to a high airport | 24 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
-| `test_mission.py` | Reading the game's flight plan | 2 | PASS |
+| `test_mission.py` | Reading the game's flight plan, standing at the very start of the runway | 2 | PASS |
 | `test_learn.py` | Learning how an aircraft answers its controls | 1 + 24 aircraft | PASS (2) |
-| `test_steps.py` | Reading the Mission Steps panel, also when its title cannot be read | - | PASS |
+| `test_steps.py` | Reading the Mission Steps panel, also when its title cannot be read or words run together; which steps want Enter | - | PASS |
 | `test_career.py` | Hangar, fuel, skips, Restart, choosing the next VIP mission, "Mission Failed", a propeller that does not stop | - | PASS |
 | `test_terrain.py` | The hills before the runway: slope of the final, height of the circuit, no answer from the map | - | PASS |
 
@@ -111,6 +111,7 @@ Run with `python test_<name>.py`. All twelve were run on 2027-01-02 and passed.
 | 01-02 | Pilatus PC-12 | ZBUC - ZKKN | Career, cargo | -108 ft/min, 0.1 m off | PASS | **Mission completed** in one run, nothing by hand, grade A (99 %, airline procedures 75 %, 99 %; aviator 100 %). A 1,189 m runway between hills, flown with `--glide 4`; the circuit was raised to 2,813 ft for them. "Cancel IFR" stayed open to the end, which did no harm |
 | 01-02 | Pilatus PC-12 | ZKPY - ZYFY | Career, cargo | -66 ft/min, 0.1 m off | PASS | **Mission completed** in one run, nothing by hand, grade A (100 %, airline procedures 75 %, 99 %; aviator 85 %: one "max speed", probably from the 238 kt at which the skip to the descent hands the aircraft over). "Cancel IFR" and the calls to the arrival airport were ticked this time |
 | 01-02 | Pilatus PC-12 | ZFEC - ZBEI | Career, cargo | -145 ft/min, 0.1 m off | PASS | **Mission completed**, grade B (99 %, airline procedures 50 %, 99 %; aviator 75 %: one "radio communications"). 7 kt from behind on a 1,194 m runway: the bot broke the first approach off (1,216 m needed), was restarted in the air with a new rule, and then landed short (aiming 90 m behind the start). "Cancel IFR" was never ticked |
+| 01-02 | Vision Jet | ZUCK - ZXIP | Career, VIP | -160 ft/min, 0.0 m off | PARTIAL | **Mission completed**, grade B (airline procedures 75 %, 98 %; aviator: "Everything went perfectly"). Four faults, all fixed: the game stood the jet 6 m before the runway and the bot would not start; "Climbto 1500m" was not understood; the order to climb was refused because the destination lies at 6,107 ft (the bot was restarted twice in the air for these); and "Certificatio" kept it waiting at the headquarters |
 
 ## 3. Career features
 

@@ -388,7 +388,8 @@ class Pilot:
         if self.airborne_start:
             if not 500 < alt - (s.alt - s.agl) < 15000:
                 return self.log(f"  ATC altitude {alt:.0f} ft ignored: not safe here")
-        elif self.phase not in ("TAKEOFF", "CLIMB", "CIRCUIT") or not (1200 if self.m.destination else 500) < alt - self.alt0 < (self.HIGHEST if self.m.destination else 6000):
+        # Going up is safe wherever we land: Kunming lies at 6,100 ft, and "Climb to 1500m" on the way there was refused.
+        elif self.phase not in ("TAKEOFF", "CLIMB", "CIRCUIT") or not (-99999 if s.alt + 200 < alt else 1200 if self.m.destination else 500) < alt - self.alt0 < (self.HIGHEST if self.m.destination else 6000):
             return self.log(f"  ATC altitude {alt:.0f} ft not flown in {self.phase}")
         floor = self.m.safe_alt or (0.0 if self._may_descend else self.m.cruise_alt)
         if self.m.safe_until and self._arriving and (math.hypot(*self._to_xy(s.lat, s.lon))

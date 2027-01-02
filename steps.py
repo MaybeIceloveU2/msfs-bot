@@ -20,15 +20,15 @@ ANSWER = re.compile(r"\bp?ress\b.*\b(request|contact|call|report|reply|respond|a
 BARE = re.compile(r"\W*(?:\S{1,3}\W+)?to (?:acknowledge|request|contact|accept|answer|inform|notify|tell|announce|confirm|read ?back)\b", re.I)
 # ATC has had no answer.
 AGAIN = re.compile(r"\b(?:please acknowledge|acknowledge (?:my )?last transmission|did you hear)\b", re.I)
-# Steps for another key, which must never get Enter.
-OTHER_KEY = re.compile(r"\b(ctrl|control|alt|shift|tab|gears?|(?:parking )?brakes?|flaps?|engines?|lights?|doors?|camera|retract|release|skip)\b", re.I)
+# Steps for another key, which must never get Enter. The "new control agent" is somebody on the radio.
+OTHER_KEY = re.compile(r"\b(ctrl|control(?!\s*(?:agent|cent|tower|zone|area))|alt|shift|tab|gears?|(?:parking )?brakes?|flaps?|engines?|lights?|doors?|camera|retract|release|skip)\b", re.I)
 
 # Steps that send us down. "Hold ALT + N to skip to descent" is always there and is none of them.
 DOWN = re.compile(r"\W*(descend|start (?:the|your) descent|begin (?:the|your) descent|land|approach)\b", re.I)
 LAND = re.compile(r"\W*land\b", re.I)
 ON = re.compile(r"\W*land on (?:the )?runway\s*(\d{1,2})\s*([LRC]?)\b", re.I)
 PHASE = re.compile(r"\W*(Preflight|Taxi|Take-?off|Climb|Cruise|Descent|Approach|Landing|Shutdown)\W*")
-CLIMB = re.compile(r"\W*(?:climb to|reach)\s*(\d{1,5}(?:[.,]\d)?)\s*(k)?m\b", re.I)       # "Climb to 4550m", "Reach 8km"
+CLIMB = re.compile(r"\W*(?:climb\s*t[o0]|reach)\s*(\d{1,5}(?:[.,]\d)?)\s*(k)?m\b", re.I)       # "Climb to 4550m", "Reach 8km"
 SKIP = re.compile(r"skipto(taxi|takeoff|descent|shutdown)")
 SHUTDOWN = re.compile(r"complete\s*shut\s*down", re.I)
 # "Press Enter to acknowledge IFR Clearance via radio", but not the one for the take-off or the landing.

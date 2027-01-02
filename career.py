@@ -472,6 +472,7 @@ def moving_cost(page):
 
 def airports(text):
     """The codes in a line of the schedule. ZNAA is read as "Z NAA o": torn apart, and with the round button next to it."""
+    text = re.sub(r"(?i)(?<=\w)[Il1]-J(?=\w)", "U", text)      # ZUAS was read as "ZI-JAS", and a good mission passed over
     alone = re.fullmatch(r"\W*(?:[oO0] )?([A-Za-z][A-Za-z0-9]{3})(?: [oO0])?\W*", text)
     if alone:       # ZSWZ was read as "zswz"
         return [alone[1].upper()]

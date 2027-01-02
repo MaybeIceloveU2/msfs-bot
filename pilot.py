@@ -310,17 +310,17 @@ class Pilot:
         if getattr(self.ac, "turboprop", False) and self.too_short():
             self._land_short()
 
-    def _land_short(self):
+    def _land_short(self, tail=0.0, thin=None):
         """Touch down right behind the start of the runway and brake at once with all there is; slower too, if that is
         not enough: a heavy Caravan then drops onto the runway. Only if it makes the runway long enough."""
         before = self.aim, self.ac.approach, self.ac.brakes
         self._short, self.aim, self.ac.brakes = True, min(self.aim, self.SHORT_AIM), max(self.ac.brakes, self.SHORT_BRAKES)
-        if self.too_short():
+        if self.too_short(tail, thin):
             self.ac.approach = min(self.ac.approach, max(1.3 * self.ac.vs0, 1.15 * self.ac.vs1))
-        if self.too_short():
+        if self.too_short(tail, thin):
             self._short, (self.aim, self.ac.approach, self.ac.brakes) = False, before
         else:
-            spare = (self._length - self.landing_distance()) / self.SPARE
+            spare = (self._length - self.landing_distance(tail, thin)) / self.SPARE
             self.aim = max(self.aim, min(before[0], self.SHORT_FAR, self.aim + spare))
             self.log(f"  a short runway, {self._length:.0f} m: aiming {self.aim:.0f} m behind its start at {self.ac.approach:.0f} kt and braking hard")
 
@@ -1042,6 +1042,14 @@ class Pilot:
         self._hold_speed(s, dt, self._final_speed(s, height))
         self._watch_wind(s, dt)
         self._watch_papi(s, x, height)
+        # Long enough in still air, but not with the wind from behind (Hangzhou, 1,194 m with 7 kt): land short instead
+        # of going around. Settled up here, where there is time to come down to the nearer point.
+        if self._on_path and height > 500 and getattr(self.ac, "turboprop", False) and not self._short:
+            thin = s.tas / max(s.ias, 20.0)
+            if self.too_short(self._tail, thin):
+                self._land_short(self._tail, thin)
+                if self._short:
+                    self.log(f"  because of {self._tail / KT:.0f} kt from behind")
         # At Seething it blew 23 kt from behind at 1,600 ft and next to nothing on the ground: a light aircraft can wait and see.
         if self._on_path and s.agl > 60 and height < (300 if self.ac.approach < 95 else 1500):
             why = self.too_short(self._tail, s.tas / max(s.ias, 20.0))

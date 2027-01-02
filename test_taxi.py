@@ -3,6 +3,7 @@ import math
 import sys
 from dataclasses import replace
 
+import fly
 import taxi
 from pilot import State, clamp
 
@@ -411,6 +412,57 @@ def test_pho_chau():
     return ok
 
 
+def test_sywell():
+    """The hold line of 21R lies on the crossing runway 13/31: on along that one, and not take off from it."""
+    nodes = [(-266.0, -564.1), (-203.2, -421.8), (84.5, 206.4), (203.3, 468.2), (252.1, 574.8), (47.4, 241.0), (100.1, 191.9), (114.4, 177.3), (123.0, 169.6), (141.9, 152.1)]
+    paths = [(2, 1, 0), (2, 2, 1), (2, 3, 2), (2, 4, 3), (2, 2, 5), (2, 6, 2), (2, 7, 6), (2, 8, 7), (2, 9, 8)]
+    runway = (-7.5, 4.9, 204.47, 1252.4, 28.8)
+    g = taxi.Ground(LAT, LON, nodes, paths, [], [(-7.5, 4.9, 24.47, 1252.4, 28.8), (143.35, 149.3, 133.71, 800.4, 17.23)], [6])
+    fine = True
+    for wind, most in (((204.0, 10.0), 550), ((29.0, 16.0), 100)):      # with 16 kt from behind it needs more than is left from there
+        g.enough = 650.0
+        fly.with_tailwind(g, runway, wind)
+        car = Car(105.2, 186.0, 315.2, 12.0)
+        push = taxi.push_distance(g, (car.x, car.y), car.hdg, 16.3, runway)
+        way = taxi.way_out(g, (car.x, car.y), car.hdg, 16.3, runway)
+        t = taxi.Taxi(g, way, taxi.Spot(*way[-1], taxi.LINEUP, 0.0, 0.0, "the runway"), 16.3, log=lambda text: None)
+        while not t.result and car.t < 400:
+            c = t.update(car.state())
+            for _ in range(4):
+                car.step(c, 1 / 120)
+        far, right = taxi.along((car.x, car.y), runway)
+        aside = (car.hdg - runway[2] + 180) % 360 - 180
+        ok = push == 0 and t.result == taxi.ARRIVED[taxi.LINEUP] and far < most and abs(right) < 1.5 and abs(aside) < 3
+        fine = fine and ok
+        print("ok  " if ok else "FAIL", f"hold line on a crossing runway, {g.enough:.0f} m wanted: {t.result}, {far:.0f} m along, "
+              f"{right:+.1f} m beside the middle, {aside:+.1f} degrees, {car.t:.0f} s")
+    return fine
+
+
+def test_knislinge():
+    """The only exit is 570 m behind us, the two stands are too small and a parked car is between them: only off the runway."""
+    nodes = [(548, -815), (-481, 712), (-549, 811), (-453, 729), (-437, 741), (-429, 739)]
+    paths = [(4, 3, 1), (4, 4, 3), (4, 5, 4), (3, 4, 1), (3, 5, 0), (2, 1, 0), (2, 2, 1)]
+    spots = [taxi.Spot(-418, 747, 2, 5.0, 0.0, "parking 1"), taxi.Spot(-434, 751, 12, 5.0, 0.0, "parking 2")]
+    g = taxi.Ground(LAT, LON, nodes, paths, spots, [(-1.2, -1.6, 146.0, 1961.6, 25.0)], [3])
+    things = [taxi.Thing(-433.5, 749.9, 4.0, 0.0, True)]
+    fine = True
+    for turn in (8.0, 12.0):        # the PC-12 showed 12
+        car = Car(-161.0, 235.0, 146.1, turn)
+        lat, lon = g.latlon((car.x, car.y))
+        spot, way, _ = fly.way_off_runway(g, "", "ESFI", lat, lon, car.hdg, 16.3, things)
+        t = taxi.Taxi(g, way, spot, 16.3, log=lambda text: None)
+        while not t.result and car.t < 400:
+            c = t.update(car.state())
+            for _ in range(4):
+                car.step(c, 1 / 120)
+        line = math.dist((car.x, car.y), nodes[3])
+        ok = t.result == taxi.ARRIVED[taxi.EXIT] and line > 34 and t.worst < 3.0 and g.no_cars
+        fine = fine and ok
+        print("ok  " if ok else "FAIL", f"no stand will do, {turn} degrees/m: {t.result}, {line:.0f} m behind the line, at most {t.worst:.1f} m off the way, {car.t:.0f} s")
+    return fine
+
+
 def test_wrong_way_round():
     """ZJIH: the game gives 291 degrees for a runway whose first end is "12"."""
     from simconnect import first_heading
@@ -462,6 +514,10 @@ if __name__ == "__main__":
     if not test_wrong_way_round():
         sys.exit(1)
     if not test_pho_chau():
+        sys.exit(1)
+    if not test_knislinge():
+        sys.exit(1)
+    if not test_sywell():
         sys.exit(1)
     if not test_kasaoka():
         sys.exit(1)

@@ -45,6 +45,7 @@ class Ground:
     runways: list = field(default_factory=list)     # [(x, y, heading, length, width)], x and y of the middle
     holds: list = field(default_factory=list)       # numbers of the nodes where one waits before a runway
     enough: float = 800.0                           # m of runway ahead that we want for a take-off
+    no_cars: bool = False                           # parked vehicles do not count: in the game they are only decoration
 
     def xy(self, lat, lon):
         return (lon - self.lon) * 111320.0 * math.cos(math.radians(self.lat)), (lat - self.lat) * 111132.0
@@ -60,6 +61,7 @@ class Thing:
     y: float
     reach: float        # m from its middle that must stay clear
     speed: float = 0.0  # kt
+    car: bool = False
 
 
 def ground_from(airport, taxiways):
@@ -94,7 +96,7 @@ def things_around(ground, around, lat, lon, speed_now=0.0):
             a, b, speed, span, *title = one
             p = ground.xy(a, b)
             if math.dist(p, here) > 4.0 and not (one is us and gap < 4.0 + 2.0 * speed_now):
-                out.append(Thing(*p, size(span, *title), speed))
+                out.append(Thing(*p, size(span, *title), speed, not span))
     return out
 
 
@@ -268,6 +270,28 @@ def plan_behind(ground, lat, lon, heading, span, things=(), only=None):
     return [here] + arc + way[1:], spot
 
 
+def just_off(ground, lat, lon, heading, span, things=()):
+    """(points, Spot): only off the runway, to a place well behind its hold line, where no stand will do for us (Knislinge has two
+    of 5 m, and a parked car between them). Parked vehicles do not count here. Raises NoWay."""
+    things = [t for t in things if not t.car or t.speed > 1.0]
+    lines = [ground.nodes[n] for n in ground.holds]
+    for tail in (35.0, 20.0, 12.0):     # how far behind the line; see off_runway()
+        fine = lambda p: (not any(in_strip(p, r, 25.0) for r in ground.runways) and all(math.dist(p, q) >= tail for q in lines))
+        paths, spots = [p for p in ground.paths if p[0] != PARKING], []
+        ends = {n: ground.nodes[n] for kind, *two in paths if kind in (TAXI, PATH) for n in two}
+        for n, p in [(a, (ground.spots[b].x, ground.spots[b].y)) for kind, a, b in ground.paths if kind == PARKING] + list(ends.items()):
+            if fine(p):
+                paths.append((PARKING, n, len(spots)))
+                spots.append(Spot(*p, 2, 99.0, 0.0, "behind the hold line"))
+        for find in (plan, plan_behind):
+            try:
+                points, spot = find(replace(ground, paths=paths, spots=spots), lat, lon, heading, span, things)
+                return points, replace(spot, kind=EXIT)
+            except NoWay:
+                pass
+    raise NoWay("no taxiway leads off this runway")
+
+
 def take_off_end(airport, ground, name=None, wind=(0.0, 0.0)):
     """(name, runway) to take off from; the runway as in Ground.runways, but with our heading.
     name: what ATC says ("01", "20R"); without it, the best one for the wind (degrees true it comes from, kt)."""
@@ -323,7 +347,9 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
     a taxiway leads to it, the way goes back along it and turns round at its start.
     anywhere: may also turn round where the map shows no taxiway or parking spot."""
     half = span / 2
-    others = [r for r in ground.runways if math.dist(r[:2], runway[:2]) > 1.0]
+    # A crossing runway that we already stand on is our taxiway: at Sywell the hold line of 21R lies on 13/31.
+    under = [r for r in ground.runways if math.dist(r[:2], runway[:2]) > 1.0 and in_strip(here, r, 0.0) and not in_strip(here, runway, 0.0)]
+    others = [r for r in ground.runways if math.dist(r[:2], runway[:2]) > 1.0 and r not in under]
     clear = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0 for t in things)
     # A car beside our tail is no hindrance when we drive away from it (at Tournon one stood 10 m behind the wing).
     leaves = lambda a, b: not any(off_segment((t.x, t.y), a, b) < t.reach + half + 1.0
@@ -332,7 +358,8 @@ def way_out(ground, here, heading, span, runway, things=(), anywhere=True):
     ways, goals = {}, {}
     nodes = list(ground.nodes)
     for kind, a, b in ground.paths:
-        if kind in (TAXI, PATH) and usable(nodes[a], nodes[b]):
+        if (kind in (TAXI, PATH) or kind == RUNWAY and any(in_strip(nodes[a], r, 0.0) and in_strip(nodes[b], r, 0.0) for r in under)) \
+                and usable(nodes[a], nodes[b]):
             # Long ones in pieces, so that we can join them anywhere.
             (ax, ay), (bx, by) = nodes[a], nodes[b]
             n, before = int(math.dist(nodes[a], nodes[b]) / 20.0) + 1, a
@@ -417,7 +444,7 @@ def push_distance(ground, here, heading, span, runway, things=()):
 
     def works(d):
         p = behind(d)
-        if off_the_map(ground, p) > 10.0 or any(
+        if off_the_map(ground, p) > 10.0 and (d or not any(in_strip(here, r, 0.0) for r in ground.runways)) or any(
                 off_segment((t.x, t.y), behind(5.0), behind(d + 8.0)) < t.reach + half + 2.0 for t in things if d):
             return False
         try:

@@ -819,6 +819,11 @@ def one_flight(args, career_round):
         info = read_info(sim)
         if info["on_ground"] and not info["on_runway"] and last_runway(info["lat"], info["lon"], info["hdg"]):
             info["on_runway"] = 1.0         # at Don Mueang the game said no in the middle of 03L
+        if args.career and info["on_ground"] and info["on_runway"]:
+            course = runway_course(sim, info)
+            if course is not None and abs(wrap(course - info["hdg"])) > 30:
+                print("standing on another runway than the one we are to use")     # the bot took off from Sywell's 31 instead of 21R
+                info["on_runway"] = 0.0
         jet, small = info["engine_type"] == JET, False
         own = dict(vs0=info["vs0"], vs1=info["vs1"], rotate=args.rotate, climb=args.climb, approach=args.approach,
                    flap_notches=min(int(info["notches"]), args.landing_flaps or 99), pitch_gain=args.pitch_gain, roll_gain=args.roll_gain)
@@ -1168,7 +1173,14 @@ def way_off_runway(ground, saved, code, lat, lon, hdg, span, things):
     if own:         # the stands are right behind the line (Changnyeong): all the way to ours
         print("leaving the runway, straight to parking")
         return own[1], own[0], None
-    return None
+    try:
+        way, spot = taxi.just_off(ground, lat, lon, hdg, span, things)
+    except taxi.NoWay as e:
+        print(f"  {e}")
+        return None
+    print("no stand here will do: only off the runway")
+    ground.no_cars = True
+    return spot, way, None
 
 
 def way_to_parking(sim, lat, lon, hdg, span, ask=None, leave=False, onward=None):
@@ -1229,6 +1241,13 @@ def read_wind(sim):
     return 0.0, 0.0
 
 
+def with_tailwind(ground, runway, wind, lift_off=80.0):
+    """The take-off run grows with the wind from behind: then want more of the runway ahead, all of it at most."""
+    tail = -wind[1] * math.cos(math.radians(wind[0] - runway[2]))
+    if tail > 0.0:
+        ground.enough = max(ground.enough, min(ground.enough * (1.0 + tail / lift_off) ** 2, runway[3] - 90.0))
+
+
 def way_to_runway(sim, radio, lat, lon, hdg, span, ask=None):
     """(Ground, runway, points to its hold line) from a parking spot. Raises taxi.NoWay."""
     code, airport, ground, things = map_here(sim, lat, lon)
@@ -1237,7 +1256,9 @@ def way_to_runway(sim, radio, lat, lon, hdg, span, ask=None):
     name = (radio.poll() or {}).get("takeoff_rw") if given else None
     if name in (None, "", "None"):
         name = taxi.planned_runway(sim.saved_state(), code)
-    name, runway = taxi.take_off_end(airport, ground, name, read_wind(sim))
+    wind = read_wind(sim)
+    name, runway = taxi.take_off_end(airport, ground, name, wind)
+    with_tailwind(ground, runway, wind)
     here = ground.xy(lat, lon)
     route = taxi.game_way_out(sim.saved_state(), code, ground) if ask else None
     if route:
@@ -1261,7 +1282,9 @@ def make_room(sim, cockpit, radio, lock, state):
     pushes, end = 0, time.monotonic() + 60.0
     while True:
         code, airport, ground, things = map_here(sim, state.lat, state.lon)
-        runway = taxi.take_off_end(airport, ground, taxi.planned_runway(sim.saved_state(), code), read_wind(sim))[1]
+        wind = read_wind(sim)
+        runway = taxi.take_off_end(airport, ground, taxi.planned_runway(sim.saved_state(), code), wind)[1]
+        with_tailwind(ground, runway, wind)
         metres = taxi.push_distance(ground, ground.xy(state.lat, state.lon), state.hdg, cockpit.info["span"], runway, things)
         if metres == 0:
             here = ground.xy(state.lat, state.lon)
@@ -1451,6 +1474,8 @@ def fly(sim, cockpit, pilot, radio, lock=None, talk=True, park=False, only_park=
             if driver is not pilot:
                 driver.hold = radio.hold
                 driver.things = taxi.things_around(driver.ground, sim.around, state.lat, state.lon, math.hypot(state.ve, state.vn))
+                if driver.ground.no_cars:
+                    driver.things = [t for t in driver.things if not t.car or t.speed > 1.0]
                 if time.monotonic() - looked > 1.0:
                     looked = time.monotonic()
                     sim.look_around(6000)

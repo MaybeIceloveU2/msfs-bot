@@ -1,26 +1,28 @@
 # Test status
 
-Last updated: 2027-01-01. **PASS** = did what it should. **PARTIAL** = got there, but with help or with a known flaw. **FAIL** = did not. **NOT TRIED** = only written or only simulated.
+Last updated: 2027-01-02. **PASS** = did what it should. **PARTIAL** = got there, but with help or with a known flaw. **FAIL** = did not. **NOT TRIED** = only written or only simulated.
 
 ## 1. Automated suites (no game needed)
 
-Run with `python test_<name>.py`. All eleven were run on 2027-01-01 and passed.
+Run with `python test_<name>.py`. All eleven were run on 2027-01-02 and passed.
 
 | Suite | What it checks | Cases printed | Result |
 |---|---|---|---|
 | `test_pilot.py` | Circuits and landings of propeller aircraft: wind, gusts, slow or quick controls | 28 | PASS |
 | `test_jet.py` | Boeing 737 and small jet: landings, speed on final, high-drag approach, arriving too high, a mountain on the circuit, an engine that takes over when slow, an autopilot that weaves in the wind | 36 | PASS (1) |
 | `test_fly.py` | Whole flights against a pretend simulator: ATC, missions, parking, faults | 62 | PASS |
-| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, not braking for our own echo | 15 | PASS |
+| `test_taxi.py` | Way to the stand and to the runway, hold lines, pushback, backtrack, turning round after the landing, traffic on the runway, lining up when already on a crossing runway, leaving the runway when no stand will do, not braking for our own echo | 23 | PASS |
 | `test_runway.py` | Landing distance, tailwind, refusing a runway that is too short, landing on a short strip | 13 | PASS |
 | `test_preflight.py` | "Ready to fly", aircraft check before the flight | 7 | PASS |
 | `test_atc.py` | Understanding ATC, and what to ignore | 5 | PASS |
 | `test_mission.py` | Reading the game's flight plan | 2 | PASS |
-| `test_learn.py` | Learning how an aircraft answers its controls | 1 | PASS |
+| `test_learn.py` | Learning how an aircraft answers its controls | 1 + 24 aircraft | PASS (2) |
 | `test_steps.py` | Reading the Mission Steps panel, also when its title cannot be read | - | PASS |
 | `test_career.py` | Hangar, fuel, skips, Restart, choosing the next VIP mission, "Mission Failed" | - | PASS |
 
 (1) The case "small jet, much drag" passes on its speed, but touches down at -581 ft/min, which is too hard.
+
+(2) 24 made-up aircraft, compared with and without learning: 20 land well without it, 22 with it. The other two land too hard (-380 and -499 ft/min) either way; the suite prints them but does not count them as a failure.
 
 ## 2. Flights in the game (Microsoft Flight Simulator 2024)
 
@@ -94,6 +96,7 @@ Run with `python test_<name>.py`. All eleven were run on 2027-01-01 and passed.
 | 01-01 | Pilatus PC-12 NGX | LFKA - LEOS | Career | -82 ft/min, 0.4 m off | PARTIAL | **Mission completed**, grade C only, +2,660 Cr. (an employer's aircraft: 95% commission). First flight with the PC-12. **The first take-off ended in a crash behind the runway**: the PC-12 writes its own power lever over ours, so it ran the whole 797 m idling; the game put it back at the hold line. Since then the lever goes by its axis, and a turboprop that gives under 45% after 12 s rejects the take-off. Not refuelled before the flight: 43 kg left at the end. Restarted six times in all. The sink rate swung between -200 and -900 ft/min on the final, and after the landing it missed the turn off the runway and ended in the grass |
 | 01-01 | Pilatus PC-12 NGX | EDLS - LZSR | Career | on its belly | PARTIAL | **Mission completed**, grade A, +2,840 Cr. Runway of 546 m behind a ridge: 4.7 degree approach, reverse thrust and a stronger hand on the elevator were added on the way (five restarts of the bot in the air). First approach broken off without need, over the ridge. The second floated along the falling runway; the go-around came too late and took the gear in, so it sank onto the runway with the **wheels up**. Since then the flare follows the ground, and the gear stays out until 150 ft |
 | 01-01 | Pilatus PC-12 | KXMR - KAKQ | Career, cargo | -51 ft/min, 0.5 m off; then -100 ft/min, 0.5 m off | FAIL | **Mission failed: "You landed in the wrong place"**. After the skip the bot flew a wide circuit (11 minutes) and landed on runway 02 as planned, but the game had changed to runway 20 a few seconds before the touchdown and still wanted "Fly to KAKQ". Took off again and landed on 20; the step stayed open. On that final the power lever jumped to 80-99 % although the bot asked for none (probably another lever on the desk), 97 kt at the touchdown, and the aircraft left the runway to the left |
+| 01-02 | Pilatus PC-12 | EGBK - ESFI | Career, cargo | -87 ft/min, 0.1 m off | PARTIAL | **Mission completed**, grade S (99 %, 100 %, 99 %; aviator 100 %). Took off from runway 31 instead of 21R, because the hold line lies on the crossing runway (fixed, simulated only). After the landing the bot found no stand it fits into and stopped on the runway; now it drives back and off the runway behind the hold line, seen in the game |
 
 ## 3. Career features
 

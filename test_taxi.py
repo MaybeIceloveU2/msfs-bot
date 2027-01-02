@@ -463,6 +463,35 @@ def test_knislinge():
     return fine
 
 
+def test_seething():
+    """18 m wide, and the Caravan stood 140 m behind the exit: it has to turn with its wheels beside the runway."""
+    at = {0: (1, 1), 1: (800, 1), 2: (591, 1), 3: (-21, 1), 12: (576, -8), 13: (563, -20), 14: (464, -139), 15: (556, -4), 16: (547, 1),
+          17: (562, -12), 18: (503, -93), 19: (484, -116), 20: (539, -49), 21: (521, -71), 34: (548, -38)}
+    names = list(at)
+    paths = [(2, 1, 2), (2, 2, 16), (2, 16, 0), (4, 12, 2), (4, 13, 12), (4, 17, 13), (4, 34, 13), (4, 16, 15), (4, 15, 17), (4, 19, 18),
+             (4, 14, 19), (4, 21, 20), (4, 18, 21), (4, 20, 34), (3, 20, 0), (3, 21, 1)]
+    paths = [(k, names.index(a), names.index(b) if k != 3 else b) for k, a, b in paths]
+    nodes = [(right, far - 400.0) for far, right in at.values()]
+    spots = [taxi.Spot(-45, 134, 2, 7.0, 0.0, "parking 19"), taxi.Spot(-66, 115, 2, 7.0, 0.0, "parking 20")]
+    g = taxi.Ground(LAT, LON, nodes, paths, spots, [(0.0, 0.0, 0.0, 799.4, 18.0)], [names.index(34)])
+    car = Car(0.0, 331.0, 0.0, 8.0)
+    lat, lon = g.latlon((car.x, car.y))
+    found = fly.way_off_runway(g, "", "EGSJ", lat, lon, car.hdg, 15.9, [])
+    if not found:
+        print("FAIL turning round on 18 m: no way found")
+        return False
+    spot, way, _ = found
+    t, wide = taxi.Taxi(g, way, spot, 15.9, log=lambda text: None), 0.0
+    while not t.result and car.t < 400:
+        c = t.update(car.state())
+        for _ in range(4):
+            car.step(c, 1 / 120)
+        wide = max(wide, abs(car.x)) if car.y > 250 else wide
+    ok = t.result == taxi.ARRIVED[taxi.EXIT] and car.x < -38 and wide < 17 and t.worst < 4.0
+    print("ok  " if ok else "FAIL", f"turning round on a runway of 18 m: {t.result}, at most {wide:.0f} m beside its middle, {t.worst:.1f} m off the way, {car.t:.0f} s")
+    return ok
+
+
 def test_wrong_way_round():
     """ZJIH: the game gives 291 degrees for a runway whose first end is "12"."""
     from simconnect import first_heading
@@ -515,7 +544,7 @@ if __name__ == "__main__":
         sys.exit(1)
     if not test_pho_chau():
         sys.exit(1)
-    if not test_knislinge():
+    if not test_seething() or not test_knislinge():
         sys.exit(1)
     if not test_sywell():
         sys.exit(1)

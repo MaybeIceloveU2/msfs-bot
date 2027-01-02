@@ -4,6 +4,7 @@ import itertools
 import math
 import re
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from pilot import Controls, clamp, wrap
 
@@ -244,18 +245,19 @@ def plan(ground, lat, lon, heading, span, things=(), only=None):
     raise NoWay("no free parking spot can be reached without crossing another runway")
 
 
-def plan_behind(ground, lat, lon, heading, span, things=(), only=None):
-    """Like plan(), from a runway whose exits are all behind us: first turn round on it. Raises NoWay."""
+def plan_behind(ground, lat, lon, heading, span, things=(), only=None, verge=False):
+    """Like plan(), from a runway whose exits are all behind us: first turn round on it. Raises NoWay.
+    verge: the wheels may run beside a narrow runway, as they had to at Seething (18 m wide)."""
     here, half = ground.xy(lat, lon), span / 2
     runway = next((r for r in ground.runways if in_strip(here, r, 5.0)), None)
-    if not runway or is_big(half) or runway[4] < 24.0:
+    if not runway or is_big(half) or runway[4] < (15.0 if verge else 24.0):
         raise NoWay("no room to turn round here")
     if abs(wrap(runway[2] - heading)) > 90:
         runway = (*runway[:2], (runway[2] + 180.0) % 360, *runway[3:])
     if abs(wrap(runway[2] - heading)) > 30:
         raise NoWay("we do not stand along the runway")
     x, y, course, length, width = runway
-    r, h, (start, right) = min(13.0, width / 2 - 3.0), math.radians(course), along(here, runway)
+    r, h, (start, right) = max(min(13.0, width / 2 - 3.0), 11.0 if verge else 0.0), math.radians(course), along(here, runway)
     at = lambda far, right: (x + (far - length / 2) * math.sin(h) + right * math.cos(h),
                              y + (far - length / 2) * math.cos(h) - right * math.sin(h))
     side = 1 if right > 0 else -1           # along one edge, a half circle, and back along the other
@@ -283,7 +285,7 @@ def just_off(ground, lat, lon, heading, span, things=()):
             if fine(p):
                 paths.append((PARKING, n, len(spots)))
                 spots.append(Spot(*p, 2, 99.0, 0.0, "behind the hold line"))
-        for find in (plan, plan_behind):
+        for find in (plan, plan_behind, partial(plan_behind, verge=True)):
             try:
                 points, spot = find(replace(ground, paths=paths, spots=spots), lat, lon, heading, span, things)
                 return points, replace(spot, kind=EXIT)

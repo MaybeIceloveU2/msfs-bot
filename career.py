@@ -295,7 +295,7 @@ def _fill(page, needed, log):
                 break
             page.sleep(1.5)
             page.look()
-    log(f"fuel: {now[0]} of {full} kg, the mission needs {needed}")
+    log(f"fuel: {now[0]} of {full} kg, the mission needs {needed}, wanted {want:.0f}; weight {now[2]} of {most} kg")
     if now[0] < needed:
         raise TooLittle(f"only {now[0]} kg of fuel for a mission that needs {needed}")
 

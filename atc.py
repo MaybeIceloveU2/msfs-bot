@@ -157,7 +157,7 @@ def interpret(text):
     m = re.search(r"\bheading\b(?: to| of)? *([0-3] ?\d ?\d|\d{1,3})\b", said)
     if m and 0 < int(m[1].replace(" ", "")) <= 360:
         wants["heading"] = float(m[1].replace(" ", ""))         # "1 05" took us north instead of south-east
-    if re.search(r"\bcleared\b.*\bapproach\b|\bresume own navigation\b|\bproceed direct\b|\bcontinue to\b", said):
+    if re.search(r"\bcleared\b.*\bapproach\b|\bresume own navigation\b|\bproceed (?:direct|on course)\b|\bcontinue to\b", said):     # at Emmaboda we flew "heading 010, proceed on course" north for 4 minutes
         wants.pop("heading", None)
         wants["own_way"] = True
     if re.search(r"\bhold (?:position|short)\b|\bcancel take-?off\b", said):

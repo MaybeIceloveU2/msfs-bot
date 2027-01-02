@@ -407,6 +407,8 @@ class Pilot:
             return self.log(f"  ATC altitude {alt:.0f} ft not flown: too low over the hills here")
         if abs(alt - self.pattern_alt) < 50:
             return
+        if self.m.short and self.m.destination and alt > self.pattern_alt:      # the centre still believes in the climb before the Career's skip
+            return self.log(f"  ATC altitude {alt:.0f} ft not flown: this close we do not climb again")
         self._ordered = True
         self.log(f"  flying ATC's altitude, {alt:.0f} ft")
         self.pattern_alt = alt
@@ -1013,7 +1015,8 @@ class Pilot:
         self._hold_speed(s, dt, self._final_speed(s, height))
         self._watch_wind(s, dt)
         self._watch_papi(s, x, height)
-        if self._on_path and s.agl > 60 and height < 1500:
+        # At Seething it blew 23 kt from behind at 1,600 ft and next to nothing on the ground: a light aircraft can wait and see.
+        if self._on_path and s.agl > 60 and height < (300 if self.ac.approach < 95 else 1500):
             why = self.too_short(self._tail, s.tas / max(s.ias, 20.0))
             if why:
                 self._refused += 1

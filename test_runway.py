@@ -47,6 +47,7 @@ CASES = {
     "737, told to land anyway": ("jet", 2100, tail(18), {"any_length": True}, "lands"),
     "Caravan, calm": ("prop", 1100, NO_WIND, {}, "lands"),
     "Caravan, tailwind": ("prop", 1100, tail(15), {}, "circles"),
+    "Caravan, the tailwind drops low down": ("prop", 1100, tail(18), {"calm_below": 500.0}, "lands"),
     "Caravan, short strip": ("prop", 497, NO_WIND, {}, "lands"),
     "Caravan, short strip, crosswind": ("prop", 497, wind(160, 10), {}, "lands"),
     "Caravan, short strip, tailwind": ("prop", 497, tail(5), {}, "circles"),
@@ -57,11 +58,12 @@ CASES = {
     "Caravan, grass too short": ("prop", 400, NO_WIND, {"soft": True}, "circles"),
     "PC-12, after a skip": ("skip", 1300, NO_WIND, {}, "lands"),
     "PC-12, after a skip, the game wants the other end": ("skip", 1300, NO_WIND, {"asked": 250.0}, "lands"),
+    "PC-12, after a skip, told to climb": ("skip", 1300, NO_WIND, {"climb": FIELD + 9000.0}, "lands"),
     "Caravan, headwind": ("prop", 1000, wind(70, 12), {}, "lands"),
 }
 
 
-def skipped(name, length, blowing, asked=None, short=True):
+def skipped(name, length, blowing, asked=None, short=True, climb=None):
     """The Career's skip leaves us 3 km from the field, fast. A short way from there, or the game loses track of us."""
     log, there = [], runway(length)
     plane = Plane(**{**GAME_PC12, "lat": LAT + 0.01, "lon": LON - 0.025, "hdg": 190.0, "field": FIELD, "wind": blowing}, airborne=(2000.0, 200.0))
@@ -69,19 +71,21 @@ def skipped(name, length, blowing, asked=None, short=True):
                   Mission(destination=there, land=True, cruise_alt=FIELD + 2000.0, short=short), log=log.append)
     pilot.ac.cruise = 180.0
     pilot.take_over(0.5)
-    controls, step, far = pilot.update(plane.state()), 0, 0.0
+    controls, step, far, top = pilot.update(plane.state()), 0, 0.0, 0.0
     while plane.t < 1500 and not pilot.result:
         plane.step(controls, 1 / 60)
         controls.trim, step = 0, step + 1
         if step % 2:
             continue
+        if climb and step == 1200:          # an old order of the centre, as at Seething
+            pilot.assign_altitude(climb)
         if asked and step == 3600:
             pilot.assign_runway(runway(length, asked), "25")
         controls = pilot.update(plane.state())
-        far = max(far, math.hypot(*pilot._to_xy(plane.lat, plane.lon)))
+        far, top = max(far, math.hypot(*pilot._to_xy(plane.lat, plane.lon))), max(top, plane.h / 0.3048)
         if plane.ground and pilot.phase not in ("ROLLOUT", "FLARE"):
             return name, False, f"on the ground in {pilot.phase}", log
-    good = pilot.result == "landed and stopped" and not pilot.go_arounds and abs(pilot.course - (asked or 70.0)) < 1 and plane.max_bank < 36
+    good = pilot.result == "landed and stopped" and not pilot.go_arounds and abs(pilot.course - (asked or 70.0)) < 1 and plane.max_bank < 36 and top < 2600
     return name, good and plane.t < (720 if asked else 600), \
         f"{pilot.result} after {plane.t / 60:.1f} min, never more than {far / 1000:.1f} km away, bank {plane.max_bank:.0f}", log
 
@@ -124,6 +128,8 @@ def fly(name, verbose=False):
         if kind == "pc12" and pilot.phase == "FINAL" and 100 < plane.h / 0.3048 < 400:
             swings.append(pilot._last.vs)
         if pilot.go_arounds >= extra.get("calm_after", 99):
+            plane.we = plane.wn = 0.0
+        if pilot.phase == "FINAL" and plane.h / 0.3048 < extra.get("calm_below", 0.0):
             plane.we = plane.wn = 0.0
         if pilot._holding and pilot.phase == "CIRCUIT":
             if extra.get("other_way") and not turned:
